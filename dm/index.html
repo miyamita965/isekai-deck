@@ -5480,6 +5480,7 @@
     function openBrk() { const c = gameState.shields.find(x => x.uid === N.brk[0]); if (!c) return; openActionModal('ブレイクされたシールド', buildCardDetailSummaryHtml(c) + `<div class="modal-actions-grid"><button type="button" class="btn btn-primary" onclick="moveCardBetweenZones('shields','${c.uid}','hand')">手札に加える</button><button type="button" class="btn btn-success" onclick="Online.trig('${c.uid}','battle')">S・トリガーで場に出す</button><button type="button" class="btn btn-warning" onclick="Online.trig('${c.uid}','grave')">S・トリガーで唱える（墓地へ）</button></div><div class="constraint-note">この中身は相手には見えていません。</div>`); }
 
     const api = {
+      cleanDef,
       host: () => enter(String(100000 + Math.floor(Math.random() * 900000)), 'h'),
       join: () => { const c = $('onCode').value.trim(); if (!/^\d{6}$/.test(c)) { showToast('6けたの番号を入れてください', 'warn'); return $('onCode').focus(); } enter(c, 'g'); },
       copy: b => navigator.clipboard?.writeText(location.href.split('#')[0] + '#r' + N.code).then(() => { b.textContent = 'コピーしました'; }, () => { b.textContent = '下の文字を長押しでコピー'; }),
@@ -5513,6 +5514,59 @@
       if (inv) { switchMainMode('online'); $('onCode').value = inv[1]; showToast('デッキを選んで「部屋に入る」を押してください'); }
     });
     return api;
+  })();
+  </script>
+  <!-- ===== カード・デッキの共有リンクの追加部分 ===== -->
+  <style>#savedDecksList .pool-item, #cardPoolList .pool-item { flex-wrap: wrap; } #savedDecksList .pool-item-info, #cardPoolList .pool-item-info { min-width: 200px; } #savedDecksList .pool-item-title { overflow-wrap: anywhere; }</style>
+  <script>
+  /* 中身を圧縮してリンクの#以降に入れる。#以降はサーバーに送られないので、保存場所はどこにも要らない */
+  const Share = (() => {
+    const $ = id => document.getElementById(id), esc = escapeHtml, preset = Object.fromEntries(createInitialPresetData().cards.map(c => [c.id, c])), TYPES = [...document.querySelectorAll('#cardTypeSelect option')].map(o => o.value), LONG = 6000;
+    const same = c => preset[c.id] && JSON.stringify(preset[c.id]) === JSON.stringify(c), bare = ({ id, ...c }) => c, sig = c => { const r = bare(c); return JSON.stringify(Object.keys(r).sort().map(k => [k, r[k]])); };
+    const label = c => c.name + (c.twinSpellName ? ' / ' + c.twinSpellName : ''), base = () => (/^https?:/.test(location.href) ? location.href.split('#')[0].split('?')[0] : 'https://miyamita965.github.io/isekai-deck/dm/');
+    const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+    async function pack(o) { const u = new TextEncoder().encode(JSON.stringify(o)); if (window.CompressionStream) try { return 'z' + b64(new Uint8Array(await new Response(new Blob([u]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer())); } catch {} return 'p' + b64(u); }
+    async function unpack(s) { if (s.length > 4e5) throw 0; let u = un64(s.slice(1)); if (s[0] === 'z') { const rd = new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(), parts = []; let n = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; if ((n += value.length) > 3e6) { rd.cancel(); throw 0; } parts.push(value); } u = new Uint8Array(await new Blob(parts).arrayBuffer()); } return JSON.parse(new TextDecoder().decode(u)); }
+
+    /* 受け取った中身は信用せず、決まった形に作り直す */
+    function cleanCard(c) { const o = Online.cleanDef({ ...c, id: 'x' }); delete o.id; if (!o.name) throw 0; if (!TYPES.includes(o.type)) o.type = 'クリーチャー'; if (!o.civs.length) o.civs = ['zero']; for (const k of Object.keys(o)) if (k.startsWith('twin') && o.type !== 'ツインパクト' || k.startsWith('back') && !HYPER_TYPES.includes(o.type)) delete o[k]; o.hallOfFame = ['none', 'dendou', 'premium'].includes(c.hallOfFame) ? c.hallOfFame : 'none'; o.isUnlimited = c.isUnlimited === true; return o; }
+    function clean(d) {
+      if (d?.t === 'c') { const cards = d.c.slice(0, 500).map(cleanCard); if (!cards.length) throw 0; return { t: 'c', cards }; }
+      if (d?.t !== 'd') throw 0; const cards = {}; for (const [k, v] of Object.entries(d.cards || {}).slice(0, 80)) cards[k] = cleanCard(v); const o = { t: 'd', n: String(d.n || '共有デッキ').slice(0, 120), cards };
+      for (const [z, max] of [['main', 60], ['hyper', 12], ['gr', 16]]) { const l = o[z] = []; for (const [id, n] of Object.entries(d[z] || {})) if (Object.hasOwn(cards, id) || Object.hasOwn(preset, id)) for (let i = 0; i < Math.min(60, Math.floor(+n) || 0) && l.length < max; i++) l.push(id); }
+      if (!o.main.length && !o.hyper.length && !o.gr.length) throw 0; return o;
+    }
+
+    /* 送る */
+    async function sheet(title, o) { const url = base() + '#s' + await pack(o); cur = { title, url };
+      openActionModal('共有する', `<div class="modal-detail-box"><strong>${esc(title)}</strong><div style="font-size:13px;color:var(--text-sub);margin-top:4px;">リンクを送り、相手が開いて「保存する」を押すと取り込めます。自作カードの中身も入っています。</div></div><div class="modal-actions-grid"><button type="button" class="btn btn-primary" onclick="Share.copy(this)">リンクをコピー</button>${navigator.share ? '<button type="button" class="btn btn-success" onclick="Share.send()">LINEなどで送る</button>' : ''}<button type="button" class="btn" onclick="Share.file()">ファイルで保存</button></div>${url.length > LONG ? '<div class="constraint-note">カードが多くてリンクが長めです。送った先で途切れるときは、「ファイルで保存」を使ってください。</div>' : ''}<textarea id="shUrl" class="form-control" readonly style="margin-top:12px;font-size:12px;" aria-label="共有リンク">${esc(url)}</textarea>`); }
+    let cur = null, got = null;
+    function deck(id) { const d = deckDatabase.find(x => x.id === id); if (!d) return; const cards = {}, short = {}, z = l => { const o = {}; for (const i of l) { const c = cardDatabase.find(x => x.id === i); if (!c) continue; let k = i; if (!same(c)) { k = short[i] ??= 'x' + Object.keys(short).length; cards[k] = bare(c); } o[k] = (o[k] || 0) + 1; } return o; }; sheet('デッキ「' + d.name + '」', { t: 'd', n: d.name, main: z(d.main), hyper: z(d.hyper), gr: z(d.gr), cards }); }
+    function card(id) { const c = cardDatabase.find(x => x.id === id); if (c) sheet('カード「' + label(c) + '」', { t: 'c', c: [bare(c)] }); }
+    function allCards() { const l = cardDatabase.filter(c => !same(c)); if (!l.length) return showToast('自分で作ったカードがまだありません', 'warn'); sheet(`自作カード ${l.length}種`, { t: 'c', c: l.map(bare) }); }
+
+    /* 受け取る */
+    const detail = c => buildCardDetailSummaryHtml({ _opp: 1, _def: c, defId: '', isBackSide: false }) + (c.backName ? `<div class="modal-detail-box"><strong>裏面: [${c.backCost}] ${esc(c.backName)}</strong><div style="font-size:13px;white-space:pre-wrap;">${esc(c.backText)}</div></div>` : ''), _get = getCardDef; getCardDef = i => i._def || _get(i);
+    const row = (c, n) => `<details class="modal-detail-box" style="margin-bottom:6px;padding:9px 10px;"><summary style="font-weight:700;cursor:pointer;">[${c.cost}] ${esc(label(c))}${n ? ' ×' + n : ''}</summary><div style="margin-top:8px;">${detail(c)}</div></details>`;
+    async function open(text) { const m = String(text).match(/#s([zp][\w-]+)/); try { if (!m) throw 0; got = clean(await unpack(m[1])); } catch { return showToast('共有リンクを読み取れませんでした。途中で切れていないか確認してください', 'error'); }
+      let h = ''; if (got.t === 'c') h = got.cards.map(c => row(c)).join(''); else for (const [z, t] of [['main', 'メインデッキ'], ['hyper', '超次元ゾーン'], ['gr', 'GRゾーン']]) if (got[z].length) { const n = {}; got[z].forEach(i => n[i] = (n[i] || 0) + 1); h += `<div style="font-weight:800;color:#a5b4fc;margin:8px 0 4px;">${t}（${got[z].length}枚）</div>` + Object.keys(n).map(i => row(got.cards[i] || preset[i], n[i])).join(''); }
+      const btn = '<div class="modal-actions-grid" style="margin:0 0 12px;"><button type="button" class="btn btn-success" onclick="Share.save()">保存する</button><button type="button" class="btn" onclick="closeActionModal()">保存しない</button></div>'; openActionModal(got.t === 'c' ? `共有されたカード（${got.cards.length}種）` : `共有されたデッキ「${got.n}」`, btn + h); }
+    function add(c) { const s = sig(c), have = cardDatabase.find(x => sig(x) === s); if (have) return have.id; const id = generateId('card'); cardDatabase.unshift({ id, ...c }); return id; }
+    function save() { if (!got) return; const g = got; got = null; const before = cardDatabase.length; let msg;
+      if (g.t === 'c') { g.cards.forEach(add); const n = cardDatabase.length - before; msg = n ? `カードを${n}種保存しました` : 'すべて持っているカードでした'; }
+      else { const map = {}, conv = l => l.map(i => map[i] ??= add(g.cards[i] || bare(preset[i]))), d = { main: conv(g.main), hyper: conv(g.hyper), gr: conv(g.gr) }, key = x => ['main', 'hyper', 'gr'].map(z => [...x[z]].sort().join()).join('|'); if (deckDatabase.some(x => x.name === g.n && key(x) === key(d))) msg = '同じデッキをもう持っています'; else { deckDatabase.unshift({ id: generateId('deck'), name: g.n, ...d }); msg = `デッキ「${g.n}」を保存しました。1人回しや対戦で使えます`; } }
+      persistDataToLocalStorage(); refreshDeckSelectDropdown(); renderCardPool(); renderBuilderPool(); renderSavedDecksList(); closeActionModal(); showToast(msg); }
+    const receive = () => openActionModal('共有を受け取る', '<div class="modal-detail-box">送られてきたリンクを貼り付けるか、共有ファイルを選んでください。</div><textarea id="shIn" class="form-control" aria-label="共有リンクを貼り付け" placeholder="ここに貼り付け"></textarea><div class="modal-actions-grid" style="margin-top:10px;"><button type="button" class="btn btn-primary" onclick="Share.open(document.getElementById(\'shIn\').value)">読み取る</button><label class="btn" style="cursor:pointer;">ファイルを選ぶ<input type="file" accept=".txt,text/plain" style="display:none;" onchange="this.files[0]&&this.files[0].text().then(Share.open)"></label></div>');
+
+    /* 画面への差し込み */
+    document.querySelectorAll('.sh-add').forEach(e => e.remove());
+    const wrap = (name, sel, fn) => { const f = window[name]; window[name] = (...a) => { f(...a); document.querySelectorAll(sel).forEach(b => { const id = b.getAttribute('onclick').match(/'([^']+)'/)?.[1]; if (id) b.insertAdjacentHTML('beforebegin', `<button type="button" class="btn btn-indigo btn-sm" onclick="Share.${fn}('${esc(id)}')">共有</button>`); }); }; };
+    wrap('renderSavedDecksList', '#savedDecksList [onclick^="loadDeckForEdit"]', 'deck'); wrap('renderCardPool', '#cardPoolList [onclick^="editCardDefinition"]', 'card');
+    const rcv = '<button type="button" class="btn btn-success btn-sm" onclick="Share.receive()">共有を受け取る</button>';
+    $('savedDecksList').insertAdjacentHTML('beforebegin', `<div class="sh-add" style="margin-bottom:10px;">${rcv}</div>`); $('cardPoolList').insertAdjacentHTML('beforebegin', `<div class="sh-add" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"><button type="button" class="btn btn-indigo btn-sm" onclick="Share.allCards()">自作カードをまとめて共有</button>${rcv}</div>`);
+    const fromUrl = () => { if (!/^#s[zp]/.test(location.hash)) return; const h = location.hash; history.replaceState(null, '', location.pathname + location.search); open(h); };
+    window.addEventListener('DOMContentLoaded', fromUrl); window.addEventListener('hashchange', fromUrl);
+    return { deck, card, allCards, open, save, receive, copy: b => { const t = $('shUrl'); const ok = () => { b.textContent = 'コピーしました'; }, old = () => { t.select(); try { document.execCommand('copy') ? ok() : 0; } catch {} }; navigator.clipboard ? navigator.clipboard.writeText(cur.url).then(ok, old) : old(); }, send: () => navigator.share({ title: cur.title, text: 'デュエマ対戦ツールの' + cur.title, url: cur.url }).catch(() => {}), file: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([cur.url], { type: 'text/plain' })); a.download = 'share.txt'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); } };
   })();
   </script>
 </body>
