@@ -152,6 +152,7 @@
   <!-- パートナー選択カードコンテナ -->
   <div class="glass-hud rounded-3xl p-4 sm:p-5 w-full max-w-3xl my-2">
     <!-- オートセーブ再開ボタン -->
+    <button type="button" onclick="Move.take()" class="big-btn w-full mb-3 py-2.5 rounded-2xl bg-slate-800 border-2 border-emerald-400 text-emerald-200 font-black text-sm">📥 引き継ぎ（ほかの端末のデータで遊ぶ）</button>
     <div id="continue-box" class="hidden mb-4 pb-3 border-b border-slate-700">
       <button type="button" id="btn-continue-game" onclick="Game.continueGame()" class="big-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 border-2 border-yellow-200 text-slate-950 font-black text-sm sm:text-lg flex items-center justify-center gap-2">
         <span>💾 つづきから冒険する</span>
@@ -1330,6 +1331,7 @@ const Look = {
 
 /* ---------- お知らせ（アップデートの内容）。公開のたびに先頭へ足す ---------- */
 const CHANGELOG = [
+  { v: 8, date: '2026年12月30日', items: ['データの引っ越しが簡単に。今の端末の「別の端末へ送る」に出る8文字を、新しい端末の「引き継ぎ」に入れるだけです。'] },
   { v: 7, date: '2026年12月30日', items: ['各エリアに「服屋」を追加。髪型・ぼうし・服・アクセサリーを自由に変えられます（無料）。友達からも見えます。', 'メニューに「お知らせ」を追加。アップデートの内容をここで確認できます。'] },
   { v: 6, date: '2026年12月30日', items: ['手持ちの順番とPCボックスを、≡ や長押しのドラッグで並べ替えられるようになりました。'] },
   { v: 5, date: '2026年12月30日', items: ['技を覚える画面の連打対策（少し待つと選べる・確認画面）。'] },
@@ -6211,7 +6213,9 @@ const UI = {
         <button type="button" onclick="Game.autoSave(); Game.toast('💾 手動でもレポートを保存しました！');" class="big-btn w-full py-3.5 rounded-2xl bg-sky-600 font-black text-sm text-white">
           💾 今すぐ手動でセーブする
         </button>
-        <details class="bg-slate-900 rounded-2xl p-3 border border-slate-700"><summary class="font-black text-sm text-white">📦 データの引っ越し</summary>
+        <button type="button" onclick="Move.give()" class="big-btn w-full py-4 rounded-2xl bg-emerald-600 font-black text-sm text-white">📤 別の端末へ送る（8文字を入れるだけ）</button>
+        <button type="button" onclick="Move.take()" class="big-btn w-full py-3.5 rounded-2xl bg-amber-600 font-black text-sm text-white">📥 別の端末から受け取る</button>
+        <details class="bg-slate-900 rounded-2xl p-3 border border-slate-700"><summary class="font-black text-sm text-white">うまくいかない時（文字をコピーする方法）</summary>
           <p class="text-xs text-slate-400 my-2">別の端末やURLへ続きを持っていけます。「書き出す」で出た文字をコピーして、引っ越し先の同じ欄にはって「読み込む」。</p>
           <textarea id="save-code" rows="4" class="w-full rounded-xl bg-slate-950 border border-slate-600 p-2 text-[10px] text-white"></textarea>
           <div class="grid grid-cols-2 gap-2 mt-2"><button type="button" onclick="UI.exportSave()" class="big-btn py-3 rounded-xl bg-emerald-600 font-black text-xs text-white">書き出す</button><button type="button" onclick="UI.importSave()" class="big-btn py-3 rounded-xl bg-amber-600 font-black text-xs text-white">読み込む</button></div>
@@ -6229,7 +6233,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 7;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 8;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -6974,9 +6978,87 @@ Object.assign(Battle, {
     Net.tell(P.id, { t: 'bt-quit' }); this.pvpEnd(false, '降参しました');
   });
   wrap(Battle, 'endTower', function (o, won) { return this.pvp ? this.pvpEnd(won) : o(won); });
-  wrap(UI, 'closeModal', function (o) { o(); Multi.closed(); });
+  wrap(UI, 'closeModal', function (o) { o(); Multi.closed(); if (Move.mode || Move.net) Move.stop(); });
   wrap(Overworld, 'update', function (o, dt, elapsed) { const r = o(dt, elapsed); Multi.draw(dt, elapsed); return r; });
 })();
+
+/* ---------- かんたん引っ越し：古い端末に出る8文字を、新しい端末に入れるだけ ---------- */
+const Move = {
+  net: null, mode: null, timer: null, peer: null, parts: null, data: null,
+  link() { return Object.assign(Object.create(Net), { seen: new Set(), got: new Set(), wait: new Map(), links: [] }); },
+  stop() { clearInterval(this.timer); clearTimeout(this.timer); if (this.net) { this.net.close(); this.net = null; } this.mode = null; this.peer = this.parts = this.data = null; },
+  show(html) {
+    UI.openModal('📦 かんたん引っ越し', `<div class="space-y-3 text-center">${html}</div>`);
+  },
+  btn(on, label, color) { return `<button type="button" onclick="${on}" class="big-btn w-full py-3.5 rounded-2xl ${color} font-black text-white">${label}</button>`; },
+
+  /* 今の端末（データを送る側） */
+  async give() {
+    this.stop();
+    Game.autoSave();
+    const save = localStorage.getItem(SAVE_KEY); if (!save) return Game.toast('送るデータがありません');
+    this.mode = 'give'; this.show('<p class="font-bold text-white py-6">準備しています…</p>');
+    const net = this.net = this.link(), code = rid(8);
+    try { await net.open('MOVE-' + code); } catch (e) { if (this.net !== net) return; this.stop(); return this.show('<p class="font-bold text-amber-300">つながりませんでした。通信を確かめて、もう一度試してください。</p>' + this.btn('Move.give()', 'もう一度', 'bg-emerald-600')); }
+    if (this.net !== net) return net.close();
+    const parts = []; for (let i = 0; i < save.length; i += 16000) parts.push(save.slice(i, i + 16000));
+    let last = 0;
+    net.onMsg = async m => {
+      if (this.net !== net || this.peer && m.f !== this.peer) return;
+      if (m.t === 'want' && Date.now() - last > 2500) {
+        this.peer = m.f; last = Date.now();
+        this.show('<p class="font-bold text-white py-6">送っています…</p>');
+        for (let i = 0; i < parts.length && this.net === net; i++) { await net.send({ to: m.f, t: 'part', i, n: parts.length, d: parts[i] }); await new Promise(r => setTimeout(r, 120)); }
+      }
+      if (m.t === 'done') { this.stop(); this.show('<p class="text-4xl">✅</p><p class="font-black text-white">引っ越しできました！</p><p class="text-xs text-slate-300">これからは新しい端末で遊んでください。</p>' + this.btn('UI.closeModal()', 'とじる', 'bg-slate-700')); }
+    };
+    this.show(`<p class="text-sm text-slate-200">新しい端末でゲームを開いて<br><b class="text-amber-300">「📦 引き継ぎ」</b>を押し、この文字を入れてください。</p>
+      <div class="bg-slate-900 border-2 border-amber-400 rounded-2xl py-5 font-black text-3xl text-amber-300 tracking-widest">${code.slice(0, 4)} ${code.slice(4)}</div>
+      <p class="text-xs text-slate-400">終わるまで、この画面を開いたままにしてください（10分間有効）。<br>この文字は人に教えないでね。</p>`);
+    this.timer = setTimeout(() => { if (this.net === net) { this.stop(); UI.closeModal(); Game.toast('引っ越しの時間が切れました'); } }, 600000);
+  },
+
+  /* 新しい端末（受け取る側） */
+  take(msg = '') {
+    this.stop();
+    this.show(`${msg ? `<p class="text-sm font-bold text-amber-300">${msg}</p>` : ''}<p class="text-sm text-slate-200">今の端末で<br><b class="text-amber-300">メニュー →「💾 セーブデータ管理」→「別の端末へ送る」</b><br>を押すと出る8文字を入れてください。</p>
+      <input id="move-code" maxlength="9" autocapitalize="characters" autocomplete="off" placeholder="XXXX XXXX" onkeydown="if(event.key==='Enter')Move.receive()" class="w-full rounded-2xl bg-slate-900 border-2 border-slate-500 p-4 text-center text-2xl font-black tracking-widest text-white">
+      ${this.btn('Move.receive()', '受け取る', 'bg-emerald-600')}`);
+  },
+  async receive() {
+    const el = document.getElementById('move-code'); if (!el) return;
+    const code = el.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length !== 8) return this.take('8文字を入れてください');
+    this.stop(); this.mode = 'take'; this.show('<p class="font-bold text-white py-6">受け取っています…</p>');
+    const net = this.net = this.link();
+    try { await net.open('MOVE-' + code); } catch (e) { if (this.net !== net) return; return this.take('つながりませんでした。通信を確かめてください。'); }
+    if (this.net !== net) return net.close();
+    this.parts = [];
+    net.onMsg = m => {
+      if (this.net !== net || this.data || m.t !== 'part' || this.peer && m.f !== this.peer) return;
+      const n = int(m.n, 1, 200, 1), i = int(m.i, 0, n - 1, 0); if (typeof m.d !== 'string') return;
+      this.peer = m.f; this.parts[i] = m.d;
+      if (this.parts.filter(x => x !== undefined).length === n) this.arrived(this.parts.join(''));
+    };
+    let tries = 0;
+    const ask = () => { if (this.net !== net || this.data) return; if (++tries > 20) return this.take('見つかりませんでした。文字と、今の端末の画面が開いたままかを確かめてください。'); net.send({ t: 'want' }); };
+    ask(); this.timer = setInterval(ask, 3000);
+  },
+  arrived(text) {
+    let d; try { d = JSON.parse(text); if (!Array.isArray(d.party) || !d.party.length) throw 0; } catch (e) { return this.take('データを読めませんでした。もう一度試してください。'); }
+    clearInterval(this.timer); this.data = text;
+    const lead = d.party[0], sp = MONSTER_DB[lead.speciesId], has = !!localStorage.getItem(SAVE_KEY);
+    this.show(`<p class="font-black text-white">データが届きました</p>
+      <div class="bg-slate-900 border border-emerald-400 rounded-2xl p-4 text-sm font-bold text-white">先頭：${sp ? sp.name : '合体モンスター'} Lv.${int(lead.level, 1, 100, 1)}<br>バッジ ${(Array.isArray(d.badges) ? d.badges : []).filter(Boolean).length}個 ｜ 手持ち ${d.party.length}匹 ｜ ボックス ${(Array.isArray(d.box) ? d.box : []).length}匹</div>
+      ${has ? '<p class="text-xs font-bold text-rose-300">この端末の今のデータは上書きされます。</p>' : ''}
+      ${this.btn('Move.apply()', 'このデータで遊ぶ', 'bg-emerald-600')}${this.btn('UI.closeModal()', 'やめる', 'bg-slate-700')}`);
+  },
+  async apply() {
+    const net = this.net, text = this.data; if (!net || !text) return;
+    this.data = null;
+    await net.send({ t: 'done' }); await new Promise(r => setTimeout(r, 400));
+    localStorage.setItem(SAVE_KEY, text); location.hash = ''; location.reload();
+  }
+};
 
 // 画面の履歴: 同じ画面の描き直しは置き換え、別の画面へ進んだ時だけ積む
 const Nav = {
