@@ -238,6 +238,9 @@
       <div id="autosave-pill" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500/95 text-slate-950 font-black text-xs shadow-lg">
         💾 AUTO-SAVED
       </div>
+      <button type="button" onclick="Chat.open()" class="big-btn px-3.5 py-2.5 rounded-2xl bg-lime-600 border-2 border-lime-300 font-black text-xs sm:text-sm text-white">
+        💬 チャット<span id="chat-badge" class="hidden ml-1 px-1.5 rounded-full bg-rose-600 text-white">0</span>
+      </button>
       <button type="button" onclick="UI.openStageSelect()" class="big-btn px-3.5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 border-2 border-indigo-300 font-black text-xs sm:text-sm text-white">
         🗺️ 地図
       </button>
@@ -5852,6 +5855,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
+const APP_VERSION = 2;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -5872,6 +5876,8 @@ const Net = {
     const k = new Uint8Array(await C.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: TE.encode('etemon-1'), iterations: 100000 }, b, 384));
     this.key = await C.importKey('raw', k.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']);
     this.topic = 'etemon/1/' + hexOf(k.slice(32)); this.code = code; this.id = rid(10); this.links = []; this.seen.clear(); this.got.clear(); this.wait.clear();
+    this.ec = await C.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
+    this.pub = btoa(String.fromCharCode(...new Uint8Array(await C.exportKey('raw', this.ec.publicKey))));
     await new Promise((ok, ng) => {
       const to = setTimeout(() => { this.close(); ng(new Error('network')); }, 16000);
       for (const [url, username, password] of HUBS) try {
@@ -5883,6 +5889,24 @@ const Net = {
       } catch (e) {}
     });
     this.timer = setInterval(() => this.resend(), 700);
+  },
+  async pair(pk) {
+    if (typeof pk !== 'string' || !/^[A-Za-z0-9+/=]{80,100}$/.test(pk)) return null;
+    const C = crypto.subtle, pub = await C.importKey('raw', Uint8Array.from(atob(pk), c => c.charCodeAt(0)), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    return C.deriveKey({ name: 'ECDH', public: pub }, this.ec.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async seal(pk, text) {
+    try {
+      const k = await this.pair(pk); if (!k) return null;
+      const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, new TextEncoder().encode(text)));
+      return btoa(String.fromCharCode(...iv, ...ct));
+    } catch (e) { return null; }
+  },
+  async unseal(pk, c) {
+    try {
+      const k = await this.pair(pk), u = Uint8Array.from(atob(String(c).slice(0, 600)), x => x.charCodeAt(0));
+      return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12) }, k, u.slice(12)));
+    } catch (e) { return ''; }
   },
   async send(m) {
     if (!this.key) return;
@@ -5980,8 +6004,12 @@ const Multi = {
     const P = Overworld.player && Overworld.player.position, far = p => P ? Math.hypot(p.tx - P.x, p.tz - P.z) : 0;
     const L = [...this.peers.values()].sort((a, b) => far(a) - far(b));
     const field = 'w-full rounded-xl bg-slate-900 border border-slate-600 p-3 text-white font-bold';
-    const list = L.length ? L.map(p => `<div class="bg-slate-900 rounded-2xl p-3 border border-slate-700 flex items-center justify-between gap-2"><div><div class="font-black text-sm text-white">${p.name}</div><div class="text-[11px] text-slate-400">${p.busy ? 'バトル中' : STAGES[p.stage].name}</div></div>
-      <div class="flex gap-1.5"><button type="button" onclick="Multi.invite('${p.id}','trade')" class="big-btn px-3 py-2 rounded-xl bg-amber-500 font-black text-xs text-slate-950">🔁 交換</button><button type="button" onclick="Multi.invite('${p.id}','battle')" class="big-btn px-3 py-2 rounded-xl bg-rose-600 font-black text-xs text-white">⚔️ バトル</button></div></div>`).join('') : '<p class="text-center text-sm text-slate-300 py-3">今はほかのプレイヤーがいません。</p>';
+    const b = 'big-btn px-3 py-2 rounded-xl font-black text-xs';
+    const row = p => `<div class="bg-slate-900 rounded-2xl p-3 border ${Party.has(p.id) ? 'border-lime-400' : 'border-slate-700'} space-y-2"><div class="flex items-center justify-between gap-2"><div><div class="font-black text-sm text-white">${Party.has(p.id) ? (p.id === Party.leader ? '👑 ' : '🤝 ') : ''}${p.name}</div><div class="text-[11px] text-slate-400">${p.blocked ? 'ブロック中' : p.busy ? 'バトル中' : STAGES[p.stage].name}</div></div>
+      <button type="button" onclick="Multi.block('${p.id}')" class="${b} bg-slate-700 text-white">${p.blocked ? 'ブロック解除' : '🚫 ブロック'}</button></div>
+      ${p.blocked ? '' : `<div class="flex flex-wrap gap-1.5">${Party.canInvite(p.id) ? `<button type="button" onclick="Multi.invite('${p.id}','party')" class="${b} bg-lime-400 text-slate-950">🤝 パーティー</button>` : ''}<button type="button" onclick="Multi.invite('${p.id}','trade')" class="${b} bg-amber-500 text-slate-950">🔁 交換</button><button type="button" onclick="Multi.invite('${p.id}','battle')" class="${b} bg-rose-600 text-white">⚔️ バトル</button></div>`}</div>`;
+    const party = Party.in() ? `<div class="bg-lime-950 rounded-2xl p-3 border border-lime-400 flex items-center justify-between gap-2"><div class="text-xs font-bold text-white">パーティー（${Party.ids.length}/4）：${Party.ids.map(id => Party.nameOf(id)).join('、')}</div><button type="button" onclick="Party.leave()" class="${b} bg-slate-700 text-white whitespace-nowrap">抜ける</button></div>` : '';
+    const list = party + `<button type="button" onclick="Chat.open()" class="big-btn w-full py-3 rounded-2xl bg-sky-500 font-black text-slate-950">💬 チャットを開く</button>` + (L.length ? L.map(row).join('') : '<p class="text-center text-sm text-slate-300 py-3">今はほかのプレイヤーがいません。</p>');
     const nameRow = `<div class="flex gap-2"><input id="mp-name" maxlength="10" value="${this.name || this.myName()}" class="${field}"><button type="button" onclick="Multi.rename()" class="big-btn px-4 rounded-xl bg-slate-700 font-black text-xs text-white whitespace-nowrap">名前を変更</button></div>
       <p class="text-[11px] text-slate-400">名前はほかの人にも見えます。本名は使わないでね。</p>`;
     const privateBox = `<details class="bg-slate-900 rounded-2xl p-3 border border-slate-700"><summary class="font-black text-sm text-white">🔑 友達だけの部屋を使う</summary><div class="space-y-2 mt-3">
@@ -6031,6 +6059,7 @@ const Multi = {
     if (this.trade) { this.trade = null; UI.closeModal(); }
     if (Battle.pvp) Battle.pvpEnd(null, '部屋を出たため、バトルは中止になりました');
     this.ask = this.asked = null;
+    if (Party.leader) Party.leave();
     [...this.peers.keys()].forEach(id => this.drop(id));
     await Net.send({ t: 'bye' }); await new Promise(r => setTimeout(r, 250));
     Net.close();
@@ -6045,7 +6074,7 @@ const Multi = {
       if (key !== this.lastKey || this.tick % 8 < 2) {
         this.lastKey = key;
         const fused = lead.speciesId >= FUSE_ID && lead.speciesId < MEGA_ID;
-        Net.send({ t: 'pos', n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
+        Net.send({ t: 'pos', v: APP_VERSION, pk: this.tick % 8 < 2 ? Net.pub : undefined, n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
       }
     }
     const now = Date.now();
@@ -6064,18 +6093,22 @@ const Multi = {
         Game.toast(`👋 ${p.name}さんが来ました`); if (this.showing()) setTimeout(() => this.showing() && this.open(), 50);
       }
       p.heard = Date.now(); p.tx = int(m.x * 100, -99999, 99999, 0) / 100; p.tz = int(m.z * 100, -99999, 99999, 0) / 100; p.a = Number.isFinite(+m.a) ? +m.a : 0;
-      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d;
+      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d; if (m.pk) p.pk = m.pk;
+      if (+m.v > APP_VERSION) Update.check();
       return;
     }
     if (!p) return;
     p.heard = Date.now();
     if (m.t === 'inv') return this.invited(p, m.kind);
+    if (m.t === 'chat' || m.t === 'pchat') return Chat.receive(p, m);
+    if (m.t && m.t.startsWith('pt-')) return Party.receive(p, m);
     if (m.t === 'ans') return this.answered(p, m);
     if (m.t === 'unask') { if (this.asked && this.asked.id === p.id) { this.asked = null; UI.closeModal(); Game.toast('おさそいは取り消されました'); } return; }
     if (m.t && m.t.startsWith('tr-')) return Trade.receive(p, m);
     if (m.t && m.t.startsWith('bt-')) return Battle.pvpReceive(p, m);
   },
   lost(id) {
+    Party.lost(id);
     if (this.ask && this.ask.id === id) this.ask = null;
     if (this.asked && this.asked.id === id) this.asked = null;
     if (this.trade && this.trade.id === id) { this.trade = null; UI.closeModal(); Game.toast('交換は中止になりました'); }
@@ -6092,12 +6125,13 @@ const Multi = {
     UI.openModal('✉️ おさそい中', `<div class="space-y-3 text-center"><p class="font-bold text-white">${p.name}さんの返事を待っています…</p><button type="button" onclick="UI.closeModal()" class="big-btn w-full py-3 rounded-2xl bg-slate-700 font-black text-white">やめる</button></div>`);
   },
   invited(p, kind) {
-    if (kind !== 'trade' && kind !== 'battle') return;
-    const menu = !document.getElementById('ui-modal').classList.contains('hidden') && !this.showing();
+    if (kind !== 'trade' && kind !== 'battle' && kind !== 'party' || p.blocked) return;
+    const menu = !document.getElementById('ui-modal').classList.contains('hidden') && !this.showing() && !Chat.showing();
+    if (kind === 'party' && Party.leader) return Net.tell(p.id, { t: 'ans', kind, ok: false });
     if (this.busy() || menu || this.asked || this.ask || Date.now() < (p.mute || 0)) return Net.tell(p.id, { t: 'ans', kind, ok: false });
     UI.closeModal(); this.asked = { id: p.id, kind };
     SFX.levelUp();
-    UI.openModal('✉️ おさそい', `<div class="space-y-3 text-center"><p class="font-bold text-white">${p.name}さんが<b class="text-amber-300">${kind === 'trade' ? '交換' : 'バトル'}</b>にさそっています</p>
+    UI.openModal('✉️ おさそい', `<div class="space-y-3 text-center"><p class="font-bold text-white">${p.name}さんが<b class="text-amber-300">${{ trade: '交換', battle: 'バトル', party: 'パーティー' }[kind]}</b>にさそっています</p>
       ${kind === 'battle' ? '<p class="text-xs text-slate-300">手持ち全員をLv.50にそろえて戦います。どうぐは使えません。負けても何も失いません。</p>' : ''}
       <button type="button" onclick="Multi.answer(true)" class="big-btn w-full py-3.5 rounded-2xl bg-emerald-500 font-black text-slate-950">うける</button>
       <button type="button" onclick="UI.closeModal()" class="big-btn w-full py-3 rounded-2xl bg-slate-700 font-black text-white">ことわる</button></div>`);
@@ -6105,16 +6139,18 @@ const Multi = {
   answer(ok) {
     const a = this.asked; if (!a) return; this.asked = null; this.mute(a.id, ok);
     Net.tell(a.id, { t: 'ans', kind: a.kind, ok, team: ok && a.kind === 'battle' ? Game.state.party.map(m => Pack.pack(Tower.copy(m))) : undefined });
+    if (ok && a.kind === 'party') { Party.joining = a.id; UI.closeModal(); }
     if (ok && a.kind === 'trade') Trade.start(a.id);
     if (ok && a.kind === 'battle') { this.expect = a.id; UI.openModal('⚔️ バトル準備中', '<p class="text-center font-bold text-white py-6">相手を待っています…</p>'); }
   },
+  block(id) { const p = this.peers.get(id); if (!p) return; p.blocked = !p.blocked; if (p.blocked && Party.has(id)) { if (Party.leader === Net.id) { Net.tell(id, { t: 'pt-end' }); Party.remove(id); } else Party.leave(); } this.open(); },
   mute(id, ok) { const p = this.peers.get(id); if (p && !ok) p.mute = Date.now() + 60000; },
   answered(p, m) {
     if (!this.ask || this.ask.id !== p.id || this.ask.kind !== m.kind) return;
     this.ask = null;
     if (!m.ok) { UI.closeModal(); return Game.toast(`${p.name}さんは今は無理みたい`); }
     UI.closeModal();
-    if (m.kind === 'trade') Trade.start(p.id); else Battle.pvpHost(p, m.team);
+    if (m.kind === 'party') Party.add(p.id); else if (m.kind === 'trade') Trade.start(p.id); else Battle.pvpHost(p, m.team);
   },
   // 画面を閉じたら、返事待ち・おさそい・交換は取りやめ
   closed() {
@@ -6163,6 +6199,129 @@ const Multi = {
 
 setInterval(() => Multi.auto(), 2000);
 window.addEventListener('pagehide', () => { if (Multi.on) Net.send({ t: 'bye' }); });
+
+/* ---------- パーティー（4人まで。リーダーがメンバーを管理） ---------- */
+const Party = {
+  leader: null, ids: [], joining: null, MAX: 4,
+  in() { return this.ids.length > 1; },
+  has(id) { return this.ids.includes(id); },
+  canInvite(id) { return (!this.leader || this.leader === Net.id) && !this.has(id) && this.ids.length < this.MAX; },
+  nameOf(id) { if (id === Net.id) return 'あなた'; const p = Multi.peers.get(id); return p ? p.name : '友達'; },
+  reset() { this.leader = null; this.ids = []; this.joining = null; Chat.log.p = []; if (Chat.tab === 'p') Chat.tab = 'w'; this.redraw(); },
+  redraw() { if (Multi.showing()) Multi.open(); else if (Chat.showing()) Chat.open(); },
+  sync() { this.ids.forEach(id => { if (id !== Net.id) Net.tell(id, { t: 'pt-list', ids: this.ids }); }); this.redraw(); },
+  add(id) {
+    if (this.leader && this.leader !== Net.id || this.has(id)) return;
+    if (!this.ids.length) { this.leader = Net.id; this.ids = [Net.id]; }
+    if (this.ids.length >= this.MAX) return Game.toast('パーティーは4人までです');
+    this.ids.push(id); Game.toast(`🤝 ${this.nameOf(id)}さんがパーティーに入りました`); this.sync();
+  },
+  remove(id) {
+    if (!this.has(id)) return;
+    Game.toast(`${this.nameOf(id)}さんがパーティーを抜けました`);
+    this.ids = this.ids.filter(x => x !== id);
+    if (this.ids.length < 2) this.reset(); else this.sync();
+  },
+  leave() {
+    if (!this.leader) return;
+    if (this.leader === Net.id) this.ids.forEach(id => { if (id !== Net.id) Net.tell(id, { t: 'pt-end' }); }); else Net.tell(this.leader, { t: 'pt-leave' });
+    this.reset(); Game.toast('パーティーを抜けました');
+  },
+  lost(id) { if (id === this.leader) { this.reset(); Game.toast('パーティーは解散しました'); } else if (this.leader === Net.id) this.remove(id); },
+  receive(p, m) {
+    if (m.t === 'pt-leave') { if (this.leader === Net.id) this.remove(p.id); return; }
+    if (m.t === 'pt-end') { if (p.id === this.leader) { this.reset(); Game.toast('パーティーは解散しました'); } return; }
+    if (m.t !== 'pt-list' || p.id !== this.leader && p.id !== this.joining) return;
+    const ids = (Array.isArray(m.ids) ? m.ids : []).filter(x => typeof x === 'string' && /^[A-Z0-9]{10}$/.test(x)).slice(0, this.MAX);
+    if (!ids.includes(Net.id) || !ids.includes(p.id)) return this.reset();
+    if (this.joining) { this.joining = null; Game.toast(`🤝 ${p.name}さんのパーティーに入りました`); }
+    this.leader = p.id; this.ids = ids; this.redraw();
+  }
+};
+
+/* ---------- チャット。ワールドは全員へ、パーティーは相手ごとの鍵で暗号化して本人だけに送る ---------- */
+const Chat = {
+  log: { w: [], p: [] }, tab: 'w', unread: 0, sent: 0, draft: '',
+  showing() { return document.getElementById('modal-title').textContent === '💬 チャット' && !document.getElementById('ui-modal').classList.contains('hidden'); },
+  badge() { const b = document.getElementById('chat-badge'); if (b) { b.textContent = this.unread > 9 ? '9+' : this.unread; b.classList.toggle('hidden', !this.unread); } },
+  lines() {
+    const L = this.log[this.tab];
+    return L.length ? L.map(l => `<div class="text-sm text-white break-words"><b class="${l.me ? 'text-amber-300' : 'text-sky-300'}">${l.n}</b> ${l.t}</div>`).join('') : `<p class="text-xs text-slate-400">まだメッセージはありません。</p>`;
+  },
+  refresh() { const el = document.getElementById('chat-log'); if (el) { el.innerHTML = this.lines(); el.scrollTop = el.scrollHeight; } },
+  open(tab) {
+    if (tab) this.tab = tab;
+    this.unread = 0; this.badge();
+    const old = document.getElementById('chat-input'); if (old) this.draft = old.value;
+    const t = (k, label) => `<button type="button" onclick="Chat.open('${k}')" class="big-btn py-2.5 rounded-xl font-black text-xs ${this.tab === k ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-white'}">${label}</button>`;
+    const can = Multi.on && (this.tab === 'w' || Party.in());
+    UI.openModal('💬 チャット', `<div class="space-y-3"><div class="grid grid-cols-2 gap-2">${t('w', '🌏 ワールド')}${t('p', '🤝 パーティー')}</div>
+      <p class="text-[11px] text-slate-400">${this.tab === 'w' ? '同じ世界の全員に見えます。本名や住所などは書かないでね。' : Party.in() ? 'パーティーの人だけに届きます：' + Party.ids.map(id => Party.nameOf(id)).join('、') : 'パーティーを組むと使えます。「みんなで遊ぶ」の 🤝 からさそえます。'}</p>
+      <div id="chat-log" class="h-52 overflow-y-auto bg-slate-900 rounded-2xl p-3 space-y-1 border border-slate-700"></div>
+      ${can ? `<div class="flex gap-2"><input id="chat-input" maxlength="80" autocomplete="off" enterkeyhint="send" placeholder="メッセージ" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();Chat.send()}" class="flex-1 min-w-0 rounded-xl bg-slate-900 border border-slate-600 p-3 text-white text-base"><button type="button" onclick="Chat.send()" class="big-btn px-4 rounded-xl bg-emerald-500 font-black text-sm text-slate-950">送る</button></div>` : Multi.on ? '' : '<p class="text-sm font-bold text-amber-300">通信していないので送れません。</p>'}
+      <button type="button" onclick="Multi.open()" class="big-btn w-full py-2.5 rounded-xl bg-slate-700 font-black text-xs text-white">👥 みんなで遊ぶ（さそう・ブロック）</button></div>`);
+    const i = document.getElementById('chat-input'); if (i) i.value = this.draft;
+    this.refresh();
+  },
+  add(ch, n, t, me) { const L = this.log[ch]; L.push({ n, t, me }); if (L.length > 60) L.shift(); },
+  async send() {
+    const i = document.getElementById('chat-input'); if (!i || !Multi.on) return;
+    const text = clean(i.value, 80).trim(); if (!text) return;
+    if (Date.now() - this.sent < 1000) return Game.toast('少し待ってから送ってね');
+    this.sent = Date.now(); const ch = this.tab;
+    if (ch === 'w') Net.send({ t: 'chat', text });
+    else {
+      if (!Party.in()) return;
+      for (const id of Party.ids) {
+        if (id === Net.id) continue;
+        const p = Multi.peers.get(id), sealed = p && await Net.seal(p.pk, text);
+        if (sealed) Net.tell(id, { t: 'pchat', c: sealed }); else Game.toast('まだ届けられない人がいます。少し待ってね');
+      }
+    }
+    this.add(ch, 'あなた', text, true); i.value = ''; this.draft = ''; this.refresh(); i.focus();
+  },
+  async receive(p, m) {
+    if (p.blocked) return;
+    const now = Date.now(); if (now - (p.lastChat || 0) < 600) return; p.lastChat = now;
+    const ch = m.t === 'pchat' ? 'p' : 'w';
+    if (ch === 'p' && !Party.has(p.id)) return;
+    const text = clean(ch === 'p' ? await Net.unseal(p.pk, m.c) : m.text, 80).trim(); if (!text) return;
+    this.add(ch, p.name, text, false);
+    if (this.showing() && this.tab === ch) return this.refresh();
+    this.unread++; this.badge();
+    if (Game.mode === 'overworld') Game.toast(`${ch === 'p' ? '🤝' : '💬'} ${p.name}：${text}`);
+  }
+};
+
+/* ---------- アップデートのお知らせ：version.txt の数字が大きくなったら知らせる ---------- */
+const Update = {
+  latest: 0, at: 0,
+  async check() {
+    if (!location.protocol.startsWith('http') || Date.now() - this.at < 20000) return;
+    this.at = Date.now();
+    try {
+      const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+      const v = r.ok ? parseInt(await r.text(), 10) : 0;
+      if (v > APP_VERSION) { this.latest = v; this.show(); }
+    } catch (e) {}
+  },
+  show() {
+    if (document.getElementById('update-banner')) return;
+    const d = document.createElement('div'); d.id = 'update-banner';
+    d.setAttribute('style', 'position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#fbbf24;color:#0f172a;border-radius:16px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:900;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.5)');
+    d.innerHTML = '<span>📢 アップデートがあります。サイトを更新してください。</span><button type="button" style="background:#0f172a;color:#fff;border-radius:12px;padding:10px 14px;white-space:nowrap;font-weight:900" onclick="Update.reload()">更新する</button>';
+    document.body.append(d);
+  },
+  reload() {
+    if (Game.mode === 'battle') return Game.toast('バトルが終わってから更新してね');
+    if (Multi.trade) return Game.toast('交換が終わってから更新してね');
+    if (Game.mode === 'overworld') Game.autoSave();
+    location.replace(location.pathname + '?v=' + this.latest);
+  }
+};
+setInterval(() => Update.check(), 180000);
+setTimeout(() => Update.check(), 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Update.check(); });
 
 /* ---------- 交換（モンスター1匹と道具）。両方が「これで交換」を押すと成立 ---------- */
 const Trade = {
@@ -6448,7 +6607,7 @@ const Nav = {
   }
 };
 ['openMainMenu', 'openParty', 'openBox', 'openBag', 'openShop', 'openDojo', 'openPokedex', 'openDexViewer', 'openMonsterDetail', 'openMoves', 'openStageSelect', 'openSound', 'openSaveMenu', 'selectMonsterForItem'].forEach(n => Nav.wrap(UI, n));
-Nav.wrap(Multi, 'open'); Nav.wrap(Fusion, 'render');
+Nav.wrap(Multi, 'open'); Nav.wrap(Chat, 'open'); Nav.wrap(Fusion, 'render');
 Nav.wrap(Tower, 'open');
 Nav.wrap(Game, 'confirmRestart');
 
