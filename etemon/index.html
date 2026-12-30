@@ -1302,6 +1302,43 @@ const STAT_NAME = { hp: 'HP', atk: 'こうげき', def: 'ぼうぎょ', spa: '�
 const STATUS_INFO = { psn: ['どく', 'bg-purple-600'], tox: ['もうどく', 'bg-purple-800'], brn: ['やけど', 'bg-orange-600'], par: ['まひ', 'bg-yellow-500'], slp: ['ねむり', 'bg-slate-500'], frz: ['こおり', 'bg-cyan-500'] };
 const WEATHER = { sun: ['☀️ ひざし', 'ひざしが強くなった！', 'ember'], rain: ['🌧️ あめ', '雨が降りはじめた！', 'rain'], sand: ['🏜️ すなあらし', '砂嵐が吹きはじめた！', 'dust'], snow: ['❄️ ゆき', '雪が降りはじめた！', 'snow'] };
 const CHOICE_ITEMS = [150, 151, 152];
+/* ---------- 服屋で選べる見た目。通信では番号の並びだけを送る ---------- */
+const Look = {
+  C: {
+    cloth: [['オレンジ', 0xff9340], ['あか', 0xe5484d], ['ピンク', 0xff7eb6], ['きいろ', 0xf5d142], ['きみどり', 0x8fd14f], ['みどり', 0x2f9e5b], ['ターコイズ', 0x18b3a4], ['みずいろ', 0x5bc8f5], ['あお', 0x3a6fd8], ['こん', 0x3d4f6e], ['むらさき', 0x8b5cf6], ['しろ', 0xf4f4f0], ['はいいろ', 0x9aa0ac], ['くろ', 0x2b2d36], ['ちゃいろ', 0x8a5a3b]],
+    skin: [['ふつう', 0xffd9b0], ['あかるい', 0xffe8d0], ['こむぎ', 0xd9a577], ['ブラウン', 0x9c6b48]],
+    hair: [['ちゃ', 0x4a3428], ['くろ', 0x1f1d24], ['きん', 0xe8c15a], ['あか', 0xb5402c], ['ピンク', 0xf28ab2], ['あお', 0x3f6fd1], ['みどり', 0x3f9d6a], ['むらさき', 0x7b55c7], ['ぎん', 0xcfd3dc], ['オレンジ', 0xe07a2f]],
+    eyes: [['こん', 0x23304a], ['ちゃ', 0x5a3422], ['あお', 0x1f6fd0], ['みどり', 0x1f8a5a], ['あか', 0xc0283c], ['むらさき', 0x6d3fc0]]
+  },
+  // 並びの順番が通信と保存の形。増やす時は後ろに足す
+  F: [
+    ['style', '髪型', ['ショート', 'ロング', 'ポニーテール', 'ツンツン'], 0], ['hair', '髪の色', 'hair', 0], ['skin', '肌の色', 'skin', 0], ['eyes', '目の色', 'eyes', 0],
+    ['hat', 'ぼうし', ['なし', 'キャップ', 'ニットぼう', 'おうかん', 'ねこみみ', 'リボン', 'まほうぼうし'], 1], ['hatColor', 'ぼうしの色', 'cloth', 6],
+    ['top', '上の服', 'cloth', 0], ['bottom', '下の服の形', ['ズボン', 'スカート', 'ハーフパンツ'], 0], ['pants', '下の服の色', 'cloth', 9], ['shoes', 'くつの色', 'cloth', 6],
+    ['bag', 'リュック', ['なし', 'あり'], 1], ['extra', 'アクセサリー', ['なし', 'メガネ', 'スカーフ', 'マント', 'はね'], 0], ['accent', 'えりとアクセの色', 'cloth', 6], ['bagColor', 'リュックの色', 'cloth', 8]
+  ],
+  size(f) { return typeof f[2] === 'string' ? this.C[f[2]].length : f[2].length; },
+  parse(v) {
+    const a = String(v || '').split('.'), o = {};
+    this.F.forEach((f, i) => { const n = a[i] === undefined || a[i] === '' ? NaN : Number(a[i]); o[f[0]] = Number.isInteger(n) && n >= 0 && n < this.size(f) ? n : f[3]; });
+    return o;
+  },
+  text(o) { return this.F.map(f => o[f[0]]).join('.'); },
+  color(key, i) { const f = this.F.find(x => x[0] === key); return this.C[f[2]][i][1]; },
+  mine() { return this.text(this.parse(Game.state && Game.state.look)); }
+};
+
+/* ---------- お知らせ（アップデートの内容）。公開のたびに先頭へ足す ---------- */
+const CHANGELOG = [
+  { v: 7, date: '2026年12月30日', items: ['各エリアに「服屋」を追加。髪型・ぼうし・服・アクセサリーを自由に変えられます（無料）。友達からも見えます。', 'メニューに「お知らせ」を追加。アップデートの内容をここで確認できます。'] },
+  { v: 6, date: '2026年12月30日', items: ['手持ちの順番とPCボックスを、≡ や長押しのドラッグで並べ替えられるようになりました。'] },
+  { v: 5, date: '2026年12月30日', items: ['技を覚える画面の連打対策（少し待つと選べる・確認画面）。'] },
+  { v: 4, date: '2026年12月30日', items: ['技を覚える時や道場で、技の効果の詳細が見られるようになりました。'] },
+  { v: 3, date: '2026年12月30日', items: ['戦術アイテムを55種類追加。', 'ほかのプレイヤーの居場所を地図と一覧に表示。'] },
+  { v: 2, date: '2026年12月30日', items: ['ワールドチャット、パーティー、パーティーチャットを追加。', 'アップデートがあると画面でお知らせ。'] }
+];
+
+
 /* ---------- 戦術の道具（No.201〜）。持ち物37種と、バトル中に使う道具18種 ---------- */
 const HOLD = { sludge: 201, flameOrb: 202, toxicOrb: 203, balloon: 204, boots: 205, mental: 206, white: 207, claw: 208, tail: 209, redCard: 210, eject: 211, cell: 212, bulb: 213, metronome: 214, pads: 215, sunRock: 216, rainRock: 217, sandRock: 218, snowRock: 219, clay: 220 };
 const WEATHER_ROCK = { sun: 216, rain: 217, sand: 218, snow: 219 };
@@ -3146,19 +3183,33 @@ float f=1.0-exp(-fd*fd*z*z);gl_FragColor=vec4(mix(c,fc,f),op);}`
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; const m = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 0.66), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, fog: false })); m.renderOrder = 5; return m;
   },
 
-  /* 主人公: 手足のある3頭身 */
-  hero() {
-    const B = new Rig(), b = B.body = B.joint(B.root, 0, 0, 0), skin = 0xffd9b0, jac = 0xff9340, pant = 0x3d4f6e, hair = 0x4a3428, red = 0x18b3a4, limbs = [];
+  /* 主人公: 手足のある3頭身。look は服屋で選んだ番号（Look を参照） */
+  hero(look) {
+    const k = Look.parse(look), col = key => Look.color(key, k[key]);
+    const B = new Rig(), b = B.body = B.joint(B.root, 0, 0, 0), skin = col('skin'), jac = col('top'), pant = col('pants'), hair = col('hair'), red = col('accent'), hatc = col('hatColor'), shoe = col('shoes'), limbs = [];
+    const skirt = k.bottom === 1, legc = k.bottom === 0 ? pant : skin;
     B.add(b, Geo.tube([[0, 0.55, 0], [0, 0.8, 0], [0, 1.12, 0]], 0.25, 0.2, { seg: 8, rad: 14, fy: 0.8 }), jac); B.add(b, Geo.sph(0.21, 14, 10), jac, [0, 1.1, 0], [0, 0, 0], [1.05, 0.6, 0.8]); B.add(b, Geo.tor(0.23, 0.04, 7, 22), 0xf5c542, [0, 0.6, 0], [1.571, 0, 0], [1, 0.82, 1]); B.add(b, Geo.box(0.06, 0.5, 0.03), 0xffffff, [0, 0.85, 0.185]); B.add(b, Geo.tor(0.15, 0.07, 8, 20), red, [0, 1.17, 0], [1.571, 0, 0]);
-    B.add(b, Geo.sph(0.24, 14, 10), 0x3a5fa8, [0, 0.88, -0.25], [0, 0, 0], [0.95, 1.15, 0.65]); B.add(b, Geo.sph(0.13, 12, 8), 0x5b86d6, [0, 0.8, -0.39], [0, 0, 0], [1.1, 0.8, 0.6]);
+    if (skirt) B.add(b, Geo.cyl(0.24, 0.42, 0.3, 20), pant, [0, 0.48, 0]);
+    if (k.bag) { const bc = col('bagColor'), dk = Col.shift(bc, 0, 0, 0.14); B.add(b, Geo.sph(0.24, 14, 10), bc, [0, 0.88, -0.25], [0, 0, 0], [0.95, 1.15, 0.65]); B.add(b, Geo.sph(0.13, 12, 8), dk, [0, 0.8, -0.39], [0, 0, 0], [1.1, 0.8, 0.6]); [-1, 1].forEach(s => B.add(b, Geo.tor(0.17, 0.03, 6, 14, 3.4), bc, [s * 0.13, 0.97, -0.02], [0, 1.571, 0])); }
+    if (k.extra === 2) B.add(b, Geo.fan([[0, 0.05], [0.2, -0.45], [-0.2, -0.45]], 1, 0.04), red, [0.06, 1.14, -0.27], [-0.35, 0, -0.25]);
+    if (k.extra === 3) B.add(b, Geo.cyl(0.19, 0.46, 0.85, 20), red, [0, 0.74, -0.3], [0.22, 0, 0], [1, 1, 0.22]);
+    if (k.extra === 4) [-1, 1].forEach(s => [0, 1, 2].forEach(i => B.add(b, Geo.leaf(0.62 - i * 0.14, 0.14, 0.04), 0xffffff, [s * (0.2 + i * 0.02), 1.05 - i * 0.14, -0.38], [0.2, 0, -s * (1.0 + i * 0.35)])));
     [-1, 1].forEach(s => {
-      B.add(b, Geo.tor(0.17, 0.03, 6, 14, 3.4), 0x3a5fa8, [s * 0.13, 0.97, -0.02], [0, 1.571, 0]);
-      const l = B.joint(b, s * 0.12, 0.56, 0); B.add(l, Geo.tube([[0, 0, 0], [0, -0.25, 0.02], [0, -0.42, 0]], 0.115, 0.09, { seg: 6, rad: 10 }), pant); B.add(l, Geo.sph(0.12, 12, 9), red, [0, -0.47, 0.05], [0, 0, 0], [0.95, 0.65, 1.45]); B.add(l, Geo.sph(0.12, 12, 6), 0xffffff, [0, -0.52, 0.05], [0, 0, 0], [0.97, 0.28, 1.5]); limbs.push([l.g, s > 0 ? 0 : Math.PI, 1]);
+      const l = B.joint(b, s * 0.12, 0.56, 0); B.add(l, Geo.tube([[0, 0, 0], [0, -0.25, 0.02], [0, -0.42, 0]], 0.115, 0.09, { seg: 6, rad: 10 }), legc); if (k.bottom === 2) B.add(l, Geo.tube([[0, 0, 0], [0, -0.18, 0.015]], 0.128, 0.115, { seg: 4, rad: 10 }), pant); B.add(l, Geo.sph(0.12, 12, 9), shoe, [0, -0.47, 0.05], [0, 0, 0], [0.95, 0.65, 1.45]); B.add(l, Geo.sph(0.12, 12, 6), 0xffffff, [0, -0.52, 0.05], [0, 0, 0], [0.97, 0.28, 1.5]); limbs.push([l.g, s > 0 ? 0 : Math.PI, 1]);
       const a = B.joint(b, s * 0.24, 1.06, 0); B.add(a, Geo.tube([[0, 0, 0], [s * 0.1, -0.2, 0], [s * 0.1, -0.36, 0.05]], 0.09, 0.075, { seg: 7, rad: 9 }), jac); B.add(a, Geo.sph(0.08, 10, 8), skin, [s * 0.1, -0.42, 0.06]); limbs.push([a.g, s > 0 ? Math.PI : 0, 0.9]);
     });
     const h = B.joint(b, 0, 1.5, 0); B.add(h, Geo.sph(0.34, 22, 16), skin, [0, 0, 0], [0, 0, 0], [1, 0.96, 0.95]); B.add(h, new THREE.SphereGeometry(0.365, 20, 12, 0, 6.2832, 0, 1.75), hair, [0, 0.02, -0.045], [-0.5, 0, 0]); for (let i = -2; i <= 2; i++) B.add(h, Geo.leaf(0.22, 0.085, 0.05), hair, [i * 0.1, 0.17, 0.3 - Math.abs(i) * 0.03], [2.85, 0, -i * 0.25]);
-    [-1, 1].forEach(s => { B.add(h, Geo.sph(0.055, 10, 8), 0x23304a, [s * 0.125, 0.0, 0.305], [0, 0, 0], [0.8, 1.35, 0.4]); B.add(h, Geo.sph(0.018, 6, 5), 0xffffff, [s * 0.125 + 0.015, 0.03, 0.33], [0, 0, 0], 1, 'glow'); B.add(h, Geo.sph(0.05, 8, 6), 0xffa8a0, [s * 0.21, -0.09, 0.255], [0, 0, 0], [1, 0.6, 0.3]); B.add(h, Geo.sph(0.07, 8, 6), skin, [s * 0.33, -0.01, 0]); }); B.add(h, Geo.tor(0.05, 0.011, 5, 10, 2.6), 0x9a4a40, [0, -0.1, 0.32], [0, 0, 3.4]);
-    B.add(h, new THREE.SphereGeometry(0.385, 22, 10, 0, 6.2832, 0, 1.45), red, [0, 0.07, -0.02], [-0.08, 0, 0]); B.add(h, Geo.sph(0.27, 16, 8), red, [0, 0.13, 0.31], [0.15, 0, 0], [1.02, 0.13, 0.85]); B.add(h, Geo.sph(0.12, 12, 8), 0xffffff, [0, 0.29, 0.28], [-0.7, 0, 0], [1, 1, 0.3]); B.add(h, Geo.sph(0.045, 8, 6), 0xffffff, [0, 0.46, -0.03]);
+    if (k.style === 1) { B.add(h, Geo.sph(0.3, 16, 12), hair, [0, -0.2, -0.17], [0, 0, 0], [1.1, 1.35, 0.6]); [-1, 1].forEach(s => B.add(h, Geo.tube([[s * 0.3, 0.05, 0.05], [s * 0.33, -0.22, 0.02], [s * 0.27, -0.45, 0]], 0.08, 0.04, { seg: 6, rad: 8 }), hair)); }
+    if (k.style === 2) { B.add(h, Geo.sph(0.09, 10, 8), red, [0, 0.02, -0.37]); B.add(h, Geo.tube([[0, 0.02, -0.38], [0, -0.1, -0.56], [0, -0.45, -0.52]], 0.14, 0.03, { seg: 9, rad: 9 }), hair); }
+    if (k.style === 3) for (let i = 0; i < 7; i++) { const a = -1.5 + i * 0.5; B.add(h, Geo.tube([[Math.sin(a) * 0.27, Math.cos(a) * 0.25, -0.1], [Math.sin(a) * 0.52, Math.cos(a) * 0.48, -0.18]], 0.1, 0.005, { seg: 3, rad: 7 }), hair); }
+    [-1, 1].forEach(s => { B.add(h, Geo.sph(0.055, 10, 8), col('eyes'), [s * 0.125, 0.0, 0.305], [0, 0, 0], [0.8, 1.35, 0.4]); B.add(h, Geo.sph(0.018, 6, 5), 0xffffff, [s * 0.125 + 0.015, 0.03, 0.33], [0, 0, 0], 1, 'glow'); B.add(h, Geo.sph(0.05, 8, 6), 0xffa8a0, [s * 0.21, -0.09, 0.255], [0, 0, 0], [1, 0.6, 0.3]); B.add(h, Geo.sph(0.07, 8, 6), skin, [s * 0.33, -0.01, 0]); }); B.add(h, Geo.tor(0.05, 0.011, 5, 10, 2.6), 0x9a4a40, [0, -0.1, 0.32], [0, 0, 3.4]);
+    if (k.extra === 1) { [-1, 1].forEach(s => B.add(h, Geo.tor(0.085, 0.014, 6, 18), 0x1c2238, [s * 0.125, 0, 0.345])); B.add(h, Geo.box(0.09, 0.016, 0.016), 0x1c2238, [0, 0.02, 0.35]); }
+    if (k.hat === 1) { B.add(h, new THREE.SphereGeometry(0.385, 22, 10, 0, 6.2832, 0, 1.45), hatc, [0, 0.07, -0.02], [-0.08, 0, 0]); B.add(h, Geo.sph(0.27, 16, 8), hatc, [0, 0.13, 0.31], [0.15, 0, 0], [1.02, 0.13, 0.85]); B.add(h, Geo.sph(0.12, 12, 8), 0xffffff, [0, 0.29, 0.28], [-0.7, 0, 0], [1, 1, 0.3]); B.add(h, Geo.sph(0.045, 8, 6), 0xffffff, [0, 0.46, -0.03]); }
+    if (k.hat === 2) { B.add(h, new THREE.SphereGeometry(0.39, 22, 10, 0, 6.2832, 0, 1.4), hatc, [0, 0.08, -0.03], [-0.2, 0, 0]); B.add(h, Geo.tor(0.37, 0.055, 8, 28), Col.shift(hatc, 0, 0, -0.1), [0, 0.15, -0.02], [1.37, 0, 0]); B.add(h, Geo.sph(0.11, 12, 9), 0xffffff, [0, 0.52, -0.1]); }
+    if (k.hat === 3) { B.add(h, Geo.cyl(0.24, 0.22, 0.12, 20), 0xffd23c, [0, 0.37, -0.02]); for (let i = 0; i < 6; i++) { const a = i * 1.047; B.add(h, Geo.cyl(0, 0.06, 0.17, 6), 0xffd23c, [Math.sin(a) * 0.21, 0.5, Math.cos(a) * 0.21 - 0.02]); } B.add(h, Geo.sph(0.05, 8, 6), hatc, [0, 0.38, 0.22]); }
+    if (k.hat === 4) [-1, 1].forEach(s => { B.add(h, Geo.cyl(0, 0.13, 0.26, 10), hatc, [s * 0.21, 0.37, -0.02], [0, 0, -s * 0.35]); B.add(h, Geo.cyl(0, 0.07, 0.16, 8), 0xffb6c8, [s * 0.207, 0.36, 0.05], [0.15, 0, -s * 0.35]); });
+    if (k.hat === 5) { [-1, 1].forEach(s => B.add(h, Geo.sph(0.15, 12, 9), hatc, [s * 0.15, 0.39, 0.04], [0, 0, s * 0.45], [1, 0.65, 0.4])); B.add(h, Geo.sph(0.07, 10, 8), Col.shift(hatc, 0, 0, -0.12), [0, 0.37, 0.06]); }
+    if (k.hat === 6) { B.add(h, Geo.cyl(0.6, 0.6, 0.04, 28), hatc, [0, 0.25, -0.03], [-0.1, 0, 0]); B.add(h, Geo.cyl(0.03, 0.33, 0.62, 22), hatc, [0, 0.57, -0.08], [-0.18, 0, 0]); B.add(h, Geo.tor(0.3, 0.035, 7, 24), 0xf5c542, [0, 0.31, -0.04], [1.47, 0, 0]); }
     B.bake({ std: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.65 }), glow: new THREE.MeshBasicMaterial({ vertexColors: true }), glass: new THREE.MeshBasicMaterial(), line: new THREE.MeshBasicMaterial({ color: Col.lin(0x1c2238), side: THREE.BackSide }) });
     const g = new THREE.Group(); g.add(B.root.g); g.userData.hero = { limbs, head: h.g, body: b.g }; return g;
   },
@@ -3402,9 +3453,9 @@ const World = {
     A.ticks.push(t => pm.forEach((m, i) => { const e = m.matrix.elements; e[4] = Math.sin(t * 1.7 + i) * 0.12 + Math.sin(t * 3.1 + i * 2) * 0.04; e[6] = Math.cos(t * 1.3 + i) * 0.06; m.matrixWorldNeedsUpdate = true; }));
 
     // 施設と落とし物（バトル中は隠す）
-    A.actors = new THREE.Group(); G.add(A.actors); const st = STAGES[idx], rad = { heal: 1.95, shop: 1.75, dojo: 1.85, boss: 1.5, portal: 1.5, box: 1.75, lab: 1.95, tower: 1.5, altar: 1.5 };
-    [['heal', -5.6, -4.6, 0x10b981, '全回復の泉', () => Overworld.healAllParty()], ['shop', 5.6, -4.6, 0xf59e0b, '255種デパート', () => UI.openShop()], ['dojo', -6.6, 3.5, 0xa855f7, '努力値・特訓道場', () => UI.openDojo()], ['boss', 0, -7.8, 0xef4444, st.boss.name, () => Overworld.challengeStageBoss()], ['portal', 6.6, 3.5, 0x38bdf8, 'ワープゲート', () => UI.openStageSelect(true)], ['box', -9.8, -6.5, 0x0ea5e9, 'PCボックス', () => UI.openBox()], ['lab', 9.8, -6.5, 0xec4899, '合体ラボ', () => Fusion.open()], ...(idx === 0 ? [['tower', -9.8, 7.5, 0xf97316, 'バトルタワー', () => { const n = Game.state.badges.filter(Boolean).length; if (n < STAGES.length) return Game.toast(`🔒 バトルタワーは全クリア後に入れます（バッジ ${n}/${STAGES.length}）`); Tower.open(); }]] : []), ...(Altar.AT[idx] ? [['altar', 9.8, 7.5, 0xfacc15, '伝説の祭壇', () => Altar.challenge(idx)]] : [])].forEach(([type, x, z, col, label, onTrigger]) => {
-      const f = StageArt.facility({ box: 'shop', lab: 'heal', tower: 'boss', altar: 'boss' }[type] || type, col, S), g = f.group, sign = StageArt.sign(label, col); sign.position.set(0, f.crystal.position.y + (type === 'portal' ? 2.2 : 1.25), 0); sign.rotation.order = 'YXZ'; g.add(sign); g.position.set(x, 0.05, z);
+    A.actors = new THREE.Group(); G.add(A.actors); const st = STAGES[idx], rad = { heal: 1.95, shop: 1.75, dojo: 1.85, boss: 1.5, portal: 1.5, box: 1.75, lab: 1.95, tower: 1.5, altar: 1.5, wear: 1.75 };
+    [['heal', -5.6, -4.6, 0x10b981, '全回復の泉', () => Overworld.healAllParty()], ['shop', 5.6, -4.6, 0xf59e0b, '255種デパート', () => UI.openShop()], ['dojo', -6.6, 3.5, 0xa855f7, '努力値・特訓道場', () => UI.openDojo()], ['boss', 0, -7.8, 0xef4444, st.boss.name, () => Overworld.challengeStageBoss()], ['portal', 6.6, 3.5, 0x38bdf8, 'ワープゲート', () => UI.openStageSelect(true)], ['box', -9.8, -6.5, 0x0ea5e9, 'PCボックス', () => UI.openBox()], ['lab', 9.8, -6.5, 0xec4899, '合体ラボ', () => Fusion.open()], ['wear', 0, 10.8, 0xff7eb6, '服屋', () => UI.openWear()], ...(idx === 0 ? [['tower', -9.8, 7.5, 0xf97316, 'バトルタワー', () => { const n = Game.state.badges.filter(Boolean).length; if (n < STAGES.length) return Game.toast(`🔒 バトルタワーは全クリア後に入れます（バッジ ${n}/${STAGES.length}）`); Tower.open(); }]] : []), ...(Altar.AT[idx] ? [['altar', 9.8, 7.5, 0xfacc15, '伝説の祭壇', () => Altar.challenge(idx)]] : [])].forEach(([type, x, z, col, label, onTrigger]) => {
+      const f = StageArt.facility({ box: 'shop', lab: 'heal', tower: 'boss', altar: 'boss', wear: 'shop' }[type] || type, col, S), g = f.group, sign = StageArt.sign(label, col); sign.position.set(0, f.crystal.position.y + (type === 'portal' ? 2.2 : 1.25), 0); sign.rotation.order = 'YXZ'; g.add(sign); g.position.set(x, 0.05, z);
       Object.assign(g.userData, { sign, type, label, onTrigger, crystal: f.crystal, halo: f.halo, rad: rad[type], wx: x + c[0], wz: z + c[1] }); A.actors.add(g); A.fac.push(g);
     });
     this.drops[idx].forEach(([x, z], k) => { if (Game.state.found && Game.state.found[idx + '-' + k] || A.colliders.some(q => Math.hypot(q[0] - x, q[1] - z) < q[2] + 0.4)) return; const m = new THREE.Mesh(StageArt.dropGeo(), glow), y = A.height(x, z) + 0.45; m.position.set(x, y, z); A.actors.add(m); A.drops.push({ m, k, x: x + c[0], z: z + c[1], y }); });
@@ -3464,7 +3515,15 @@ const Overworld = {
     const c = World.C[idx], p = pos || { x: c[0], z: c[1] + 3.5 };
     this.clearRoamers(); World.stream(p.x, p.z, 62);
     this.player.position.set(p.x, World.walkY(p.x, p.z), p.z); this.player.rotation.y = Math.PI; if (!pos) { this.yaw = 0; this.pitch = 0; } this.moveTarget = null; this.camSnap = true;
+    this.dress();
     this.region = -1; this.enterRegion(idx, true); this.rebuildFollower(); World.updateCurtains();
+  },
+  // 服を変えた時（やセーブを読み直した時）に、主人公を作り直す
+  dress() {
+    const look = Look.mine(); if (!this.player || !this.actors || this.wearing === look) return;
+    const old = this.player, p = StageArt.hero(look);
+    p.position.copy(old.position); p.rotation.copy(old.rotation); this.actors.add(p); this.actors.remove(old); disposeTree(old);
+    this.player = p; this.wearing = look;
   },
   toSpawn() { if (this.player) this.place(Game.state.stageIdx); },
 
@@ -3472,7 +3531,7 @@ const Overworld = {
     this.art = { S: Object.assign({}, SCENES[0]), fx: null };
     this.actors = new THREE.Group(); World.root.add(this.actors);
     this.targetRing = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.72, 32), new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })); this.targetRing.rotation.x = -Math.PI / 2; this.targetRing.visible = false; this.actors.add(this.targetRing);
-    this.player = StageArt.hero(); this.actors.add(this.player);
+    this.player = StageArt.hero(Look.mine()); this.wearing = Look.mine(); this.actors.add(this.player);
     this.pads = new THREE.Group(); [[3.6, 0x38bdf8], [-3.6, 0xf43f5e]].forEach(([z, col]) => { const d = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.16, 40), new THREE.MeshStandardMaterial({ color: Col.lin(0xf1ebe0), roughness: 0.7 })); d.position.set(0, 0.03, z); d.receiveShadow = true; const r = new THREE.Mesh(new THREE.TorusGeometry(2.12, 0.06, 8, 56), new THREE.MeshBasicMaterial({ color: Col.lin(col) })); r.rotation.x = Math.PI / 2; r.position.set(0, 0.11, z); this.pads.add(d, r); }); this.pads.visible = false; Engine3D.scene.add(this.pads);
   },
 
@@ -3571,7 +3630,7 @@ const Overworld = {
 
   actionButton() {
     const P = this.player.position; let best = null, m = 3.1; for (const f of this.interactables) { const d = Math.hypot(P.x - f.userData.wx, P.z - f.userData.wz); if (d < m) { m = d; best = f; } } this.nearbyInteractable = best; const k = best ? best.userData.type : 'dash'; if (k === this._btn) return; this._btn = k;
-    const [bg, ic, lb] = { heal: ['from-emerald-400 to-teal-600 text-slate-950', '✨', '全回復'], shop: ['from-amber-300 to-orange-500 text-slate-950', '🏪', 'ショップ'], dojo: ['from-purple-400 to-indigo-600 text-white', '🏋️', '特訓道場'], boss: ['from-rose-500 to-red-700 text-white', '⚔️', 'ボス挑戦！'], portal: ['from-sky-400 to-blue-600 text-slate-950', '🌀', 'ワープ'], box: ['from-sky-300 to-sky-600 text-slate-950', '💻', 'ボックス'], lab: ['from-pink-400 to-fuchsia-600 text-white', '🧬', '合体'], tower: ['from-orange-400 to-red-600 text-white', '🗼', 'タワー'], altar: ['from-yellow-200 to-amber-500 text-slate-950', '🌟', '祭壇'], dash: ['from-sky-400 to-cyan-600 text-slate-950', '⚡', 'ダッシュ'] }[k];
+    const [bg, ic, lb] = { heal: ['from-emerald-400 to-teal-600 text-slate-950', '✨', '全回復'], shop: ['from-amber-300 to-orange-500 text-slate-950', '🏪', 'ショップ'], dojo: ['from-purple-400 to-indigo-600 text-white', '🏋️', '特訓道場'], boss: ['from-rose-500 to-red-700 text-white', '⚔️', 'ボス挑戦！'], portal: ['from-sky-400 to-blue-600 text-slate-950', '🌀', 'ワープ'], box: ['from-sky-300 to-sky-600 text-slate-950', '💻', 'ボックス'], lab: ['from-pink-400 to-fuchsia-600 text-white', '🧬', '合体'], tower: ['from-orange-400 to-red-600 text-white', '🗼', 'タワー'], altar: ['from-yellow-200 to-amber-500 text-slate-950', '🌟', '祭壇'], wear: ['from-pink-300 to-rose-500 text-slate-950', '👕', '服屋'], dash: ['from-sky-400 to-cyan-600 text-slate-950', '⚡', 'ダッシュ'] }[k];
     document.getElementById('giant-action-btn').className = `pointer-auto bg-gradient-to-b ${bg} font-black flex flex-col items-center justify-center leading-tight`; document.getElementById('action-icon').textContent = ic; document.getElementById('action-label').textContent = lb;
     document.getElementById('giant-action-btn').style.display = k === 'dash' ? 'none' : '';
   },
@@ -5097,6 +5156,55 @@ const UI = {
     }
   },
 
+  openWear(tab = this.wearTab || 'style') {
+    this.wearTab = tab;
+    const o = Look.parse(Game.state.look), f = Look.F.find(x => x[0] === tab) || Look.F[0], colors = typeof f[2] === 'string' ? Look.C[f[2]] : null;
+    const tabs = Look.F.map(x => `<button type="button" onclick="UI.openWear('${x[0]}')" class="shrink-0 px-3 py-2 rounded-xl text-xs font-black ${x === f ? 'bg-pink-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${x[1]}</button>`).join('');
+    const choices = (colors || f[2]).map((c, i) => `<button type="button" data-wear="${i}" onclick="UI.setWear('${f[0]}', ${i})" class="rounded-xl p-2 border-2 text-xs font-black text-white ${o[f[0]] === i ? 'border-amber-300 bg-amber-950' : 'border-slate-700 bg-slate-900'}">${colors ? `<span class="block rounded-lg mb-1" style="height:24px;background:#${c[1].toString(16).padStart(6, '0')}"></span>${c[0]}` : c}</button>`).join('');
+    const body = document.getElementById('modal-body'), bar = document.getElementById('wear-tabs'), x = bar ? bar.scrollLeft : 0;
+    // 3Dの表示は作り直さず、下の選択肢だけ入れ替える
+    const panel = `<div id="wear-tabs" class="flex gap-1.5 overflow-x-auto pb-1">${tabs}</div><div class="grid grid-cols-3 sm:grid-cols-5 gap-2 mt-2">${choices}</div>`;
+    const old = document.getElementById('wear-panel');
+    if (old && !document.getElementById('ui-modal').classList.contains('hidden')) old.innerHTML = panel;
+    else {
+      this.openModal('👕 服屋', `<canvas id="wear-canvas" class="w-full rounded-2xl" style="height:230px;touch-action:none;background:#24406b"></canvas><p class="text-[11px] text-slate-400 text-center my-1">指で回せます。選ぶとすぐに着替えます（無料）。</p><div id="wear-panel">${panel}</div>`);
+      this.mountWear();
+    }
+    const nb = document.getElementById('wear-tabs'); if (nb) nb.scrollLeft = x;
+  },
+  setWear(key, i) {
+    const o = Look.parse(Game.state.look); o[key] = i; Game.state.look = Look.text(o);
+    SFX.tap(); Game.autoSave(); Multi.lastKey = '';
+    try { Overworld.dress(); } catch (e) { console.error(e); }
+    if (this.wearDress) this.wearDress();
+    this.openWear(key);
+  },
+  mountWear() {
+    try {
+      if (typeof THREE === 'undefined') return;
+      const canvas = document.getElementById('wear-canvas'), rect = canvas.getBoundingClientRect(), w = rect.width || 300, h = rect.height || 230;
+      const scene = new THREE.Scene(); scene.background = new THREE.Color(0x24406b);
+      const cam = new THREE.PerspectiveCamera(40, w / h, 0.1, 50); cam.position.set(0, 1.7, 4.3); cam.lookAt(0, 1.05, 0);
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); renderer.setSize(w, h); renderer.outputEncoding = THREE.sRGBEncoding;
+      scene.add(new THREE.HemisphereLight(0xffffff, 0x7f8fb0, 0.62)); const dl = new THREE.DirectionalLight(0xfff2de, 0.75); dl.position.set(4, 8, 6); scene.add(dl);
+      const view = { renderer, mesh: StageArt.hero(Look.mine()), up: () => { drag = null; } }; let drag = null, rot = 0.4;
+      view.mesh.position.y = 0.55 * 0; scene.add(view.mesh);
+      this.wearDress = () => { if (this.preview !== view) return; scene.remove(view.mesh); disposeTree(view.mesh); view.mesh = StageArt.hero(Look.mine()); scene.add(view.mesh); };
+      canvas.addEventListener('pointerdown', e => { drag = e.clientX; }); window.addEventListener('pointerup', view.up);
+      canvas.addEventListener('pointermove', e => { if (drag !== null) { rot += (e.clientX - drag) * 0.015; drag = e.clientX; } });
+      this.preview = view;
+      const animate = () => { if (this.preview !== view || !canvas.isConnected) return; this.previewAnimId = requestAnimationFrame(animate); if (drag === null) rot += 0.008; view.mesh.rotation.y = rot; renderer.render(scene, cam); };
+      animate();
+    } catch (e) { console.error(e); }
+  },
+
+  newsSeen() { try { return Number(localStorage.getItem('etemon_news') || 0); } catch (e) { return APP_VERSION; } },
+  openNews() {
+    const seen = this.newsSeen();
+    try { localStorage.setItem('etemon_news', APP_VERSION); } catch (e) {}
+    this.openModal('📢 お知らせ', `<div class="space-y-3">${CHANGELOG.map(c => `<div class="bg-slate-900 rounded-2xl p-3 border ${c.v > seen ? 'border-amber-300' : 'border-slate-700'}"><div class="flex justify-between font-black text-sm text-amber-300"><span>バージョン ${c.v}${c.v > seen ? ' <span class="text-rose-400">NEW</span>' : ''}</span><span class="text-slate-400 text-xs">${c.date}</span></div><ul class="mt-2 space-y-1.5 text-sm text-white">${c.items.map(t => `<li>・${t}</li>`).join('')}</ul></div>`).join('')}</div>`);
+  },
+
   openMainMenu() {
     const dexCaught = Object.values(Game.state.pokedex).filter(d => d.caught).length;
     const bagKinds = Object.values(Game.state.bag).filter(v => v > 0).length;
@@ -5121,6 +5229,11 @@ const UI = {
           <span class="text-3xl">🗺️</span>
           <span class="font-black text-base text-white">ワールドマップ</span>
           <span class="text-xs text-indigo-300">行った場所へワープできる</span>
+        </button>
+        <button type="button" onclick="UI.openNews()" class="big-btn p-4 rounded-2xl bg-yellow-900/80 border-2 border-yellow-400 flex flex-col items-center gap-1">
+          <span class="text-3xl">📢</span>
+          <span class="font-black text-base text-white">お知らせ${this.newsSeen() < APP_VERSION ? ' <span class="px-1.5 rounded-full bg-rose-600 text-[10px]">NEW</span>' : ''}</span>
+          <span class="text-xs text-yellow-300">アップデートの内容</span>
         </button>
         <button type="button" onclick="Multi.open()" class="big-btn p-4 rounded-2xl bg-lime-900/80 border-2 border-lime-400 flex flex-col items-center gap-1">
           <span class="text-3xl">👥</span>
@@ -5156,7 +5269,7 @@ const UI = {
     x.drawImage(M, (World.X0 - P.x) * z, (World.Z0 - P.z) * z, M.width * k * z, M.height * k * z);
     const u = Game.state.unlocked || 0; World.C.forEach((q, i) => { const a = (q[0] - P.x) * z, b = (q[1] - P.z) * z; if (i > u) { x.fillStyle = 'rgba(30,10,60,.62)'; x.fillRect(a - 55 * z, b - 55 * z, 110 * z, 110 * z); } });
     const dot = (X, Z, r, col) => { x.fillStyle = col; x.beginPath(); x.arc((X - P.x) * z, (Z - P.z) * z, r, 0, 7); x.fill(); };
-    Overworld.interactables.forEach(f => dot(f.userData.wx, f.userData.wz, 5, { heal: '#34d399', shop: '#fbbf24', dojo: '#c084fc', boss: '#ef4444', portal: '#38bdf8', box: '#0ea5e9', lab: '#ec4899', tower: '#f97316', altar: '#facc15' }[f.userData.type]));
+    Overworld.interactables.forEach(f => dot(f.userData.wx, f.userData.wz, 5, { heal: '#34d399', shop: '#fbbf24', dojo: '#c084fc', boss: '#ef4444', portal: '#38bdf8', box: '#0ea5e9', lab: '#ec4899', tower: '#f97316', altar: '#facc15', wear: '#ff7eb6' }[f.userData.type]));
     Overworld.roamers.forEach(r => dot(r.g.position.x, r.g.position.z, 5.5, r.mon.isShiny ? '#fde047' : '#ffffff'));
     Multi.peers.forEach(p => {
       let a = (p.tx - P.x) * z, b = (p.tz - P.z) * z; const d = Math.hypot(a, b), edge = W - 13, far = d > edge;
@@ -6116,7 +6229,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 6;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 7;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -6356,7 +6469,7 @@ const Multi = {
       if (key !== this.lastKey || this.tick % 8 < 2) {
         this.lastKey = key;
         const fused = lead.speciesId >= FUSE_ID && lead.speciesId < MEGA_ID;
-        Net.send({ t: 'pos', v: APP_VERSION, pk: this.tick % 8 < 2 ? Net.pub : undefined, n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
+        Net.send({ t: 'pos', lk: this.tick % 8 < 2 ? Look.mine() : undefined, v: APP_VERSION, pk: this.tick % 8 < 2 ? Net.pub : undefined, n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
       }
     }
     const now = Date.now();
@@ -6375,7 +6488,7 @@ const Multi = {
         Game.toast(`👋 ${p.name}さんが来ました`); if (this.showing()) setTimeout(() => this.showing() && this.open(), 50);
       }
       p.heard = Date.now(); p.tx = int(m.x * 100, -99999, 99999, 0) / 100; p.tz = int(m.z * 100, -99999, 99999, 0) / 100; p.a = Number.isFinite(+m.a) ? +m.a : 0;
-      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d; if (m.pk) p.pk = m.pk;
+      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d; if (typeof m.lk === 'string') p.look = Look.text(Look.parse(m.lk.slice(0, 60))); if (m.pk) p.pk = m.pk;
       if (+m.v > APP_VERSION) Update.check();
       return;
     }
@@ -6455,8 +6568,9 @@ const Multi = {
       const off = !!me && Math.hypot(p.tx - me.x, p.tz - me.z) > 70;
       if (off) { if (p.g) p.g.visible = false; if (p.f) p.f.visible = false; p.x = p.tx; p.z = p.tz; return; }
       if (p.g) p.g.visible = true; if (p.f) p.f.visible = true;
+      if (p.g && p.worn !== (p.look || '')) { p.g.remove(p.body); disposeTree(p.body); p.body = StageArt.hero(p.look); p.g.add(p.body); p.worn = p.look || ''; }
       if (!p.g) {
-        p.g = new THREE.Group(); p.body = StageArt.hero(); const tag = StageArt.sign(p.name, [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80][p.n % 4]); tag.scale.setScalar(0.95); tag.position.y = 2.7; tag.rotation.order = 'YXZ'; p.tag = tag; p.g.add(p.body, tag); Overworld.actors.add(p.g);
+        p.g = new THREE.Group(); p.body = StageArt.hero(p.look); p.worn = p.look || ''; const tag = StageArt.sign(p.name, [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80][p.n % 4]); tag.scale.setScalar(0.95); tag.position.y = 2.7; tag.rotation.order = 'YXZ'; p.tag = tag; p.g.add(p.body, tag); Overworld.actors.add(p.g);
       }
       const k = p.species >= FUSE_ID && p.species < MEGA_ID ? p.species + ':' + (p.def && p.def.sp && p.def.sp.name) : p.species + (p.shiny ? 's' : '');
       if (k !== p.fk) {
@@ -6889,7 +7003,7 @@ const Nav = {
   }
 };
 ['openMainMenu', 'openParty', 'openBox', 'openBag', 'openShop', 'openDojo', 'openPokedex', 'openDexViewer', 'openMonsterDetail', 'openMoves', 'openStageSelect', 'openSound', 'openSaveMenu', 'selectMonsterForItem'].forEach(n => Nav.wrap(UI, n));
-Nav.wrap(UI, 'openBoxMon'); Nav.wrap(Multi, 'open'); Nav.wrap(Chat, 'open'); Nav.wrap(Fusion, 'render');
+Nav.wrap(UI, 'openBoxMon'); Nav.wrap(UI, 'openNews'); Nav.wrap(UI, 'openWear'); Nav.wrap(Multi, 'open'); Nav.wrap(Chat, 'open'); Nav.wrap(Fusion, 'render');
 Nav.wrap(Tower, 'open');
 Nav.wrap(Game, 'confirmRestart');
 
