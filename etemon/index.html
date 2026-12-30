@@ -5074,6 +5074,7 @@ const UI = {
   showBack(on) { document.getElementById('modal-back-btn').style.display = on ? '' : 'none'; },
 
   closeModal() {
+    if (this._forget && this._forgetAsk) return this._forgetAsk(-1);
     Nav.stack = [];
     this.stopPreview3D();
     document.getElementById('ui-modal').classList.add('hidden');
@@ -5722,39 +5723,69 @@ const UI = {
     }
   },
 
+  // 連打よけ。タップが 0.7 秒止まるまで（最低 0.9 秒）、画面全体を押せなくする
+  guard() {
+    let el = document.getElementById('tap-guard');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'tap-guard';
+      el.setAttribute('style', 'position:fixed;inset:0;z-index:10100;pointer-events:auto;background:rgba(2,6,23,.25);display:flex;align-items:flex-end;justify-content:center;padding-bottom:24px;touch-action:none');
+      el.innerHTML = '<span style="background:#0f172a;color:#fcd34d;border-radius:999px;padding:8px 16px;font-weight:900;font-size:12px">少し待ってね（連打をやめると選べます）</span>';
+      ['pointerdown', 'touchstart', 'click'].forEach(t => el.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); this.guardWait(700); }, { passive: false }));
+      document.body.append(el);
+    }
+    this.guardUntil = Date.now() + 900; this.guardWait(900);
+  },
+  guardWait(ms) {
+    this.guardUntil = Math.max(this.guardUntil || 0, Date.now() + ms);
+    clearTimeout(this.guardTimer);
+    this.guardTimer = setTimeout(() => { const el = document.getElementById('tap-guard'); if (el) el.remove(); }, this.guardUntil - Date.now());
+  },
+
   // 閉じるまで待つ（closeModal が pickForget を呼ぶ）
   showLearned(mon, id) {
     return new Promise(resolve => {
       this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は新しい技を覚えた！`, `<div class="space-y-3">${moveCard(id)}<button type="button" onclick="UI.pickForget(-1)" class="big-btn w-full py-3.5 rounded-2xl bg-amber-400 font-black text-slate-950">OK</button></div>`);
       this._forget = resolve;
       this.showBack(false);
+      this.guard();
     });
   },
 
   askForget(mon, newId) {
     return new Promise(resolve => {
       const card = (id, i) => { const m = MOVES[id]; return `
-        <button type="button" onclick="UI.pickForget(${i})" class="big-btn w-full text-left rounded-2xl p-3 border-2 flex items-center justify-between ${i < 0 ? 'bg-slate-800 border-slate-500' : 'bg-slate-900 border-slate-600'}">
+        <button type="button" onclick="UI.chooseForget(${i})" class="big-btn w-full text-left rounded-2xl p-3 border-2 flex items-center justify-between ${i < 0 ? 'bg-slate-800 border-slate-500' : 'bg-slate-900 border-slate-600'}">
           <div><div class="font-black text-sm text-white">${m.name}</div>
           <div class="text-[11px] font-bold text-sky-300 mt-0.5">${moveStats(m)}</div><div class="text-xs text-slate-200 mt-1">${moveDesc(m)}</div></div>
           <span class="shrink-0 ml-2 px-3 py-1.5 rounded-xl font-black text-xs ${i < 0 ? 'bg-slate-600 text-white' : 'bg-rose-600 text-white'}">${i < 0 ? 'おぼえない' : 'わすれる'}</span>
         </button>`; };
-      this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は「${MOVES[newId].name}」を覚えたい！`, `
+      const list = () => { this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は「${MOVES[newId].name}」を覚えたい！`, `
         <div class="space-y-2">
           <p class="text-sm font-bold text-amber-200">技が4つあります。代わりに忘れる技を選んでください。</p>
           <p class="text-xs font-bold text-sky-300">新しい技</p>
           ${card(newId, -1)}
           <p class="text-xs font-bold text-slate-300 pt-2">今の技</p>
           ${mon.moves.map((m, i) => card(m.id, i)).join('')}
-        </div>`);
-      this._forget = resolve;
-      this.showBack(false);   // 選び終わるまで別の画面へは移れない
+        </div>`); this.showBack(false); this.guard(); };   // 選び終わるまで別の画面へは移れない
+      // 押しただけでは決まらない。もう一度確認する
+      this._forgetAsk = i => {
+        const old = i < 0 ? null : MOVES[mon.moves[i].id], nm = MOVES[newId].name;
+        this.openModal('かくにん', `<div class="space-y-3">
+          <p class="text-center font-black text-base text-white">${old ? `「${old.name}」を忘れて<br>「${nm}」を覚えますか？` : `「${nm}」を覚えずに<br>終わりますか？`}</p>
+          ${old ? `<p class="text-xs font-bold text-rose-300">忘れる技</p>${moveCard(mon.moves[i].id)}<p class="text-xs font-bold text-sky-300">覚える技</p>` : ''}${moveCard(newId)}
+          <button type="button" onclick="UI.backForget()" class="big-btn w-full py-3.5 rounded-2xl bg-slate-600 font-black text-white">選び直す</button>
+          <button type="button" onclick="UI.pickForget(${i})" class="big-btn w-full py-3.5 rounded-2xl ${old ? 'bg-rose-600' : 'bg-amber-600'} font-black text-white">${old ? '忘れて覚える' : '覚えない'}</button></div>`);
+        this.showBack(false); this.guard();
+      };
+      this._forgetList = list; this._forget = resolve; list();
     });
   },
 
+  chooseForget(i) { if (this._forgetAsk) this._forgetAsk(i); },
+  backForget() { if (this._forgetList) this._forgetList(); },
   pickForget(i) {
     const r = this._forget;
-    this._forget = null;
+    this._forget = this._forgetAsk = this._forgetList = null;
     this.closeModal();
     if (r) r(i);
   },
@@ -5992,7 +6023,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 4;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 5;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -6466,7 +6497,7 @@ const Update = {
   show() {
     if (document.getElementById('update-banner')) return;
     const d = document.createElement('div'); d.id = 'update-banner';
-    d.setAttribute('style', 'position:fixed;left:8px;right:8px;top:8px;z-index:9999;background:#fbbf24;color:#0f172a;border-radius:16px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:900;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.5)');
+    d.setAttribute('style', 'position:fixed;left:8px;right:8px;top:8px;z-index:10090;pointer-events:auto;background:#fbbf24;color:#0f172a;border-radius:16px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:900;font-size:13px;box-shadow:0 6px 20px rgba(0,0,0,.5)');
     d.innerHTML = '<span>📢 アップデートがあります。サイトを更新してください。</span><button type="button" style="background:#0f172a;color:#fff;border-radius:12px;padding:10px 14px;white-space:nowrap;font-weight:900" onclick="Update.reload()">更新する</button>';
     document.body.append(d);
   },
