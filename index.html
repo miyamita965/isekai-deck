@@ -611,7 +611,7 @@ function depart(){const f=G.fuel,h={...HP0,...G.hp},tr=[];for(const k in G.take)
 const abandon=()=>{G.hp={...car.hp};G.fuel=car.fuel;if(NET.on)netQuit();else run=null;G.mt=null;garage()};
 /* ===== みんなで遊ぶ =====
  部屋主のブラウザに全員がつながる形。物資と大物は部屋主が管理し（A）、車と人の位置は各自が送る。 */
-const MULTI=!window.claude&&typeof RTCPeerConnection!='undefined',VER=1,PRE='sabita-kiro-v1-',COLS=[[.82,.3,.16],[.2,.55,.62],[.75,.6,.18],[.5,.62,.3]],css=c=>`rgb(${c.map(v=>min(255,v*300)|0)})`;
+const MULTI=!window.claude&&!!window.crypto?.subtle,VER=2,COLS=[[.82,.3,.16],[.2,.55,.62],[.75,.6,.18],[.5,.62,.3]],css=c=>`rgb(${c.map(v=>min(255,v*300)|0)})`;
 NET={on:false,up:false,host:false,id:'',code:'',ps:new Map(),conns:new Map(),t0:0,pend:0,lost:0,running:false,peer:null,conn:null,heard:0};
 let A=null;/* 部屋主だけが持つ、世界の正しい状態 */
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),fin=v=>typeof v=='number'&&isFinite(v),has=(o,k)=>typeof k=='string'&&Object.hasOwn(o,k),clN=t=>String(t||'').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g,'').trim().slice(0,8)||'名無し';
@@ -621,7 +621,7 @@ const freeSet=p=>{if(p.set){for(const k of['body','hood','wheel','lamp','man','s
 const tagOf=p=>texOf(256,64,(x,w,h)=>{x.clearRect(0,0,w,h);x.font='900 34px "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif';const q=min(236,x.measureText(p.name).width+40);x.fillStyle='#231319c8';x.fillRect((w-q)/2,8,q,48);x.fillStyle=css(COLS[p.ci]);x.fillRect((w-q)/2,8,8,48);x.fillStyle='#f6e7d2';x.textAlign='center';x.textBaseline='middle';x.fillText(p.name,w/2+4,33,q-28)});
 const netClock=()=>(performance.now()-NET.t0)/1000,others=()=>[...NET.ps.values()].filter(p=>p.id!=NET.id&&p.run&&p.c);
 /* 送受信 */
-const post=(c,m)=>{try{if(c?.open)c.send(JSON.stringify(m))}catch(e){}};
+const post=(c,m)=>{try{if(c?.open)c.send(JSON.stringify(m),m.t,m.id)}catch(e){}};
 const bcast=(m,ex)=>{for(const[id,c]of NET.conns)if(id!=ex)post(c,m)},toAll=m=>{bcast(m);recv(m)},toHost=m=>NET.host?onGuest(NET.id,m):post(NET.conn,m),toOne=(id,m)=>id==NET.id?recv(m):post(NET.conns.get(id),m);
 const parse=d=>{if(typeof d!='string'||d.length>60000)return null;try{const m=JSON.parse(d);return m&&typeof m=='object'&&typeof m.t=='string'?m:null}catch(e){return null}};
 const sendPs=()=>toAll({t:'ps',run:!!A,l:[...NET.ps.values()].map(p=>({id:p.id,name:p.name,look:p.look,ci:p.ci,run:p.run,away:!!p.gone}))});
@@ -683,30 +683,47 @@ function netGo(m){if(!fin(m.seed)||!Array.isArray(m.bigs)||!Array.isArray(m.puts
 function hostGo(){if(A||[...NET.ps.values()].some(p=>p.run))return;const sd=floor(random()*1e6);plan={leg:[],job:null,sos:0};world(sd);A={seed:sd,n:0,puts:[],loot:Object.fromEntries(nodes.map(n=>[n.id,n.loot.slice()])),bigs:bigs.map(b=>({id:b.id,k:b.k,x:rnd(b.x),y:rnd(b.y),z:rnd(b.z),yaw:rnd(b.yaw),st:'ground',own:null}))};NET.t0=performance.now();wet=0;for(const p of NET.ps.values()){p.run=true;p.s=null}sendPs();toAll(worldMsg())}
 /* 接続 */
 const msg=t=>{$('mMsg').textContent=t},rid=n=>{const a='abcdefghijkmnpqrstuvwxyz23456789',b=crypto.getRandomValues(new Uint8Array(n));return[...b].map(v=>a[v%a.length]).join('')};
-const lib=()=>window.Peer?Promise.resolve():['https://unpkg.com/peerjs@1.5.3/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.3/dist/peerjs.min.js'].reduce((p,u)=>p.catch(()=>new Promise((ok,ng)=>{const e=document.createElement('script');e.src=u;e.onload=()=>window.Peer?ok():ng();e.onerror=ng;document.head.append(e)})),Promise.reject());
-const ERR={'peer-unavailable':'その合言葉の部屋が見つからない。部屋主の画面が開いているか確かめよう','network':'接続サーバーに届かない。通信環境を確かめよう','server-error':'接続サーバーが応答しない。少し待ってからもう一度','webrtc':'この通信環境では直接つなげない。別の回線で試そう','browser-incompatible':'このブラウザでは一緒に遊べない'};
+const lib=()=>window.mqtt?Promise.resolve():['https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js','https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js'].reduce((p,u)=>p.catch(()=>new Promise((ok,ng)=>{const e=document.createElement('script');e.src=u;e.onload=()=>window.mqtt?ok():ng();e.onerror=ng;document.head.append(e)})),Promise.reject());
+/* 公開のMQTT中継を5つ同時に使い、どれか1つ通ればよい。中身は合言葉から作った鍵で暗号化する。
+   まず中継でつなぎ、できれば直接通信（WebRTC）へ切り替える。だめなら中継のまま遊ぶ。 */
+const HUBS=[['wss://mqtt.eclipseprojects.io:443/mqtt'],['wss://public.cloud.shiftr.io:443','public','public'],['wss://broker.emqx.io:8084/mqtt'],['wss://broker.hivemq.com:8884/mqtt'],['wss://test.mosquitto.org:8081/mqtt']];
+const hex=u=>[...u].map(v=>v.toString(16).padStart(2,'0')).join(''),TE=new TextEncoder(),TD=new TextDecoder();
+async function keyOf(code){const C=crypto.subtle,b=await C.importKey('raw',TE.encode(code),'PBKDF2',false,['deriveBits']),k=new Uint8Array(await C.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:TE.encode('sabita-kiro-2'),iterations:120000},b,384));return{topic:'sabita-kiro/2/'+hex(k.slice(32)),key:await C.importKey('raw',k.slice(0,32),'AES-GCM',false,['encrypt','decrypt'])}}
+const emitter=()=>{const h={};return{on:(k,f)=>{(h[k]=h[k]||[]).push(f)},em:(k,v)=>(h[k]||[]).forEach(f=>f(v))}};
+/* 1本の接続。どちらの経路でも、大事な連絡は届くまで送り直し、順番もそろえる */
+function mconn(hub,to,cid){const E=emitter(),c={...E,open:false,dead:false};let sn=0,rn=0,q=[],pc=null,dc=null;const buf=new Map(),last={};
+ const out=(f,all)=>{if(dc?.readyState=='open')try{return dc.send(JSON.stringify(f))}catch(e){}hub.tx(to,{f:hub.me,c:cid,...f},all)},rel=o=>{const f={n:++sn,...o};q.push({f,at:Date.now()});out(f)};
+ c.send=(d,t,id)=>{if(c.dead)return;if(t=='s'||t=='hb'||t=='clk'){if(t=='s'&&dc?.readyState!='open'){const n=Date.now();if(n-(last[id||'']||0)<160)return;last[id||'']=n}out({u:d})}else rel({d})};
+ c.rx=f=>{if(c.dead)return;if(typeof f.u=='string')E.em('data',f.u);if(Number.isInteger(f.n)&&f.n>0&&f.n<rn+500){if(f.n>rn)buf.set(f.n,f);while(buf.has(rn+1)){const g=buf.get(++rn);buf.delete(rn);if(g.r)sig(g.r);else if(typeof g.d=='string')E.em('data',g.d)}out({a:rn})}if(Number.isInteger(f.a))q=q.filter(x=>x.f.n>f.a);if(f.x)c.close(1)};
+ const tm=setInterval(()=>{const n=Date.now();for(const x of q)if(n-x.at>1600){x.at=n;out(x.f,true)}},500);
+ c.close=quiet=>{if(c.dead)return;if(!quiet)out({x:1},true);c.dead=true;c.open=false;clearInterval(tm);setTimeout(()=>{try{pc?.close()}catch(e){}},300);hub.cs.delete(to+cid);E.em('close')};
+ const hook=d=>{d.onopen=()=>{dc=d};d.onmessage=e=>{let f;try{f=JSON.parse(e.data)}catch(x){return}if(f&&typeof f=='object')c.rx(f)};d.onclose=()=>{if(dc==d)dc=null};if(d.readyState=='open')dc=d};
+ async function sig(m){try{if(m.t=='offer'){pc=newPC();pc.ondatachannel=e=>hook(e.channel);await pc.setRemoteDescription({type:'offer',sdp:m.sdp});await pc.setLocalDescription(await pc.createAnswer());await gather(pc);rel({r:{t:'answer',sdp:pc.localDescription.sdp}})}else if(m.t=='answer'&&pc)await pc.setRemoteDescription({type:'answer',sdp:m.sdp})}catch(e){}}
+ c.rtc=async()=>{try{pc=newPC();hook(pc.createDataChannel('g'));await pc.setLocalDescription(await pc.createOffer());await gather(pc);if(!c.dead)rel({r:{t:'offer',sdp:pc.localDescription.sdp}})}catch(e){pc=null}};
+ Object.defineProperty(c,'way',{get:()=>dc?.readyState=='open'?'直接':'中継'});return c}
+function openHub(code,host){return keyOf(code).then(K=>new Promise((ok,ng)=>{const E=emitter(),seen=new Set(),via=new Map(),links=[],H={...E,me:host?'H':'g'+rid(12),cs:new Map(),destroyed:false};let up=0;
+ H.tx=async(to,m,all)=>{if(H.destroyed)return;const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},K.key,TE.encode(JSON.stringify(m)))),p=new Uint8Array(12+ct.length);p.set(iv);p.set(ct,12);const v=via.get(to),L=!all&&v?.ok?[v]:links.filter(l=>l.ok);for(const l of L)try{l.c.publish(K.topic+(to=='H'?'/h':'/g/'+to),p,{qos:0})}catch(e){}};
+ const rx=async(l,b)=>{if(!b||b.length<30||b.length>90000||H.destroyed)return;const u=new Uint8Array(b),id=hex(u.slice(0,12));if(seen.has(id))return;seen.add(id);if(seen.size>4000)for(const x of[...seen].slice(0,2000))seen.delete(x);let m;try{m=JSON.parse(TD.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(0,12)},K.key,u.slice(12))))}catch(e){return}
+  if(!m||typeof m.f!='string'||typeof m.c!='string'||m.f==H.me||!/^(H|g[a-z0-9]{6,20})$/.test(m.f))return;via.set(m.f,l);const k=m.f+m.c;let c=H.cs.get(k);if(m.o&&host){if(!c){if(H.cs.size>12)return;c=mconn(H,m.f,m.c);c.open=true;H.cs.set(k,c);E.em('connection',c)}return H.tx(m.f,{f:H.me,c:m.c,k:1},true)}if(!c)return;if(m.k){if(!c.open){c.open=true;E2(c)}return}c.rx(m)};
+ const E2=c=>{c.em('open');c.rtc()};
+ H.connect=()=>{const cid=rid(8),c=mconn(H,'H',cid);H.cs.set('H'+cid,c);let n=0;const go=()=>{if(c.open||c.dead||H.destroyed)return;if(++n>14){c.close(1);if(!NET.up)E.em('error',{type:'peer-unavailable'});return}H.tx('H',{f:H.me,c:cid,o:1},true);setTimeout(go,1200)};go();return c};
+ H.destroy=()=>{if(H.destroyed)return;for(const c of[...H.cs.values()])c.close();setTimeout(()=>{H.destroyed=true;for(const l of links)try{l.c.end(true)}catch(e){}},500)};
+ for(const[u,username,password]of HUBS)try{const l={ok:false,c:mqtt.connect(u,{clientId:'sbt'+rid(12),clean:true,reconnectPeriod:2500,connectTimeout:9000,keepalive:25,...(username?{username,password}:{})})};links.push(l);l.c.on('connect',()=>l.c.subscribe(K.topic+(host?'/h':'/g/'+H.me),{qos:0},e=>{if(e)return;l.ok=true;if(!up){up=1;clearTimeout(to);ok(H)}}));l.c.on('close',()=>l.ok=false);l.c.on('error',()=>{});l.c.on('message',(t,b)=>rx(l,b))}catch(e){}
+ const to=setTimeout(()=>{H.destroy();ng('network')},16000)}))}
+const ERR={'peer-unavailable':'その合言葉の部屋が見つからない。部屋主の画面が開いているか、合言葉が合っているか確かめよう'};
 const busy=b=>{for(const i of['mk','jn'])$(i).disabled=b};
 const names=()=>{const n=clN($('nIn').value);try{localStorage.sabita_name=n}catch(e){}return n};
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-/* 仲介サーバーにつなぐ。途中で切られたり固まったりしたら、作り直して何度か試す */
-function openPeer(id,n=0){return new Promise((ok,ng)=>{let done=0,p;const end=(e)=>{if(done)return;done=1;clearTimeout(to);try{p?.destroy()}catch(x){}const ty=e?.type||'timeout';if(['browser-incompatible','unavailable-id','invalid-id'].includes(ty)||n>=3)return ng(ty);msg(`つなぎ直している…（${n+2}回目）`);wait(1200+n*900).then(()=>openPeer(id,n+1)).then(ok,ng)},to=setTimeout(end,9000);
- try{p=new Peer(id)}catch(e){return end(e)}p.on('open',()=>{if(done)return;done=1;clearTimeout(to);ok(p)});p.on('error',end)})}
-async function why(t){let ok=false;try{ok=(await Promise.race([fetch('https://0.peerjs.com/peerjs/id?ts='+Date.now(),{cache:'no-store'}),wait(6000)]))?.ok}catch(e){}
- return(t=='browser-incompatible'?'このブラウザでは一緒に遊べない。':ok?'仲介サーバーは見えているが、この端末からの常時接続が切られている。広告ブロック、VPN、iCloudプライベートリレーを一度オフにするか、別のブラウザで試そう。':'この端末から仲介サーバーに届かない。広告ブロック、VPN、フィルタリングをオフにするか、別の回線で試そう。')+'下の「コードを貼って参加」「サーバーなしで部屋を作る」なら、サーバーを使わずにつなげる。'}
-const keep=pr=>pr.on('disconnected',()=>setTimeout(()=>{if(NET.peer==pr&&!pr.destroyed)try{pr.reconnect()}catch(e){}},3000));
+const WHY='中継サーバーに1つもつながらなかった。少し待ってもう一度試すか、下の「コードを貼って参加」「サーバーなしで部屋を作る」を使おう';
 function upHost(nm,code,pr){Object.assign(NET,{up:true,host:true,id:rid(12),code,peer:pr,running:false,manual:!pr});NET.ps.set(NET.id,{id:NET.id,name:nm,look:clLook(lookOf()),ci:0,run:false});msg('');sendPs()}
-async function makeRoom(){const nm=names();busy(true);msg('部屋を用意している…');try{await lib()}catch(e){busy(false);return msg(await why())}
- try{const code=rid(6).toUpperCase(),pr=await openPeer(PRE+code.toLowerCase());if(NET.up)return pr.destroy();pr.on('connection',hostConn);keep(pr);pr.on('error',()=>{});upHost(nm,code,pr)}catch(t){msg('原因を調べている…');msg(await why(t))}busy(false)}
-async function joinRoom(){const code=$('cIn').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!=6)return msg('合言葉は6文字');const nm=names();busy(true);msg('部屋を探している…');try{await lib()}catch(e){busy(false);return msg(await why())}
- let pr;try{pr=await openPeer(PRE+'g-'+rid(14))}catch(t){msg('原因を調べている…');msg(await why(t));return busy(false)}
- if(NET.up)return pr.destroy();NET.peer=pr;NET.code=code;NET.id=rid(12);NET.name=nm;NET.manual=false;msg('部屋に入っている…');const fail=t=>{clearTimeout(to);if(NET.up)return;busy(false);pr.destroy();NET.peer=null;msg(t)},to=setTimeout(()=>fail('部屋主と直接つなげなかった。Wi-Fiとモバイル回線を切り替えるか、2台を同じWi-Fiにして試そう。「コードを貼って参加」も使える'),20000);
- keep(pr);pr.on('error',e=>fail(ERR[e.type]||'つながらなかった。もう一度試そう'));dial(()=>{clearTimeout(to);busy(false);NET.up=true;NET.host=false})}
+async function makeRoom(){const nm=names();busy(true);msg('部屋を用意している…');try{await lib();const code=rid(6).toUpperCase(),h=await openHub(code,true);if(NET.up)h.destroy();else{h.on('connection',hostConn);upHost(nm,code,h)}}catch(e){msg(WHY)}busy(false)}
+async function joinRoom(){const code=$('cIn').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(code.length!=6)return msg('合言葉は6文字');const nm=names();busy(true);msg('部屋を探している…');let h;try{await lib();h=await openHub(code,false)}catch(e){busy(false);return msg(WHY)}
+ if(NET.up){busy(false);return h.destroy()}Object.assign(NET,{peer:h,code,id:rid(12),name:nm,manual:false});h.on('error',e=>{if(NET.up)return;busy(false);h.destroy();NET.peer=null;msg(ERR[e.type]||WHY)});dial(()=>{busy(false);NET.up=true;NET.host=false})}
 function useConn(c,ok){const start=()=>{const o=NET.conn;NET.conn=c;if(o&&o!=c)try{o.close()}catch(e){}NET.heard=Date.now();ok?.();post(c,{t:'hello',v:VER,pid:NET.id,name:NET.name,look:lookOf()})};c.on('open',start);c.on('data',d=>{if(NET.conn!=c)return;NET.heard=Date.now();const m=parse(d);if(m)recv(m)});c.on('close',()=>{if(NET.conn==c&&NET.up)lostHost()});c.on('error',()=>{})}
-const dial=ok=>useConn(NET.peer.connect(PRE+NET.code.toLowerCase(),{reliable:true,serialization:'json'}),ok);
+const dial=ok=>useConn(NET.peer.connect(),ok);
 /* ---- サーバーを使わない接続：つなぐための情報をコードにして、人の手で渡す ---- */
 let dir=null;
 function wrap(pc,dc){const h={},em=(k,v)=>(h[k]||[]).forEach(f=>f(v)),c={open:false,on:(k,f)=>{(h[k]=h[k]||[]).push(f)},send:d=>dc.send(d),close(){if(c.dead)return;c.dead=true;c.open=false;try{dc.close();pc.close()}catch(e){}em('close')}};dc.onopen=()=>{c.open=true;em('open')};dc.onmessage=e=>em('data',e.data);dc.onclose=()=>c.close();pc.addEventListener('connectionstatechange',()=>{if(pc.connectionState=='failed'&&c.open)c.close()});return c}
-const newPC=()=>new RTCPeerConnection(window.peerjs?.util?.defaultConfig||{iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]});
+const newPC=()=>new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun.cloudflare.com:3478'}]});
 const gather=pc=>new Promise(r=>{const f=()=>{if(pc.iceGatheringState=='complete')r()};pc.addEventListener('icegatheringstatechange',f);f();setTimeout(r,3500)});
 const enc=(k,d)=>`SK${k}.`+btoa(d.sdp.split(/\r?\n/).filter(l=>l&&!/^a=candidate.* tcp /i.test(l)).join('\n')),dec=(k,t)=>{t=t.replace(/\s/g,'');if(!t.startsWith(`SK${k}.`))return null;try{const q=atob(t.slice(4));return q.startsWith('v=0')&&q.length<20000?q.split('\n').join('\r\n')+'\r\n':null}catch(e){return null}};
 const stopDir=()=>{const d=dir;dir=null;if(d&&!d.used)try{d.pc.close()}catch(e){}$('mDir').hidden=true};
@@ -716,7 +733,7 @@ $('gDir').onclick=()=>{NET.name=names();showDir()};$('hDir').onclick=()=>{upHost
 $('dB1').onclick=async()=>{if(NET.host)return $('dA').value&&copy($('dA').value,$('dB1'));const sdp=dec('A',$('dA').value);if(!sdp)return msg('コードを読み取れない。部屋主のコードを最初から最後まで貼ろう');if(dir)try{dir.pc.close()}catch(e){}msg('返事を作っている…');const pc=newPC(),me=dir={pc};pc.ondatachannel=e=>{const c=wrap(pc,e.channel);Object.assign(NET,{id:rid(12),code:'',peer:null,manual:true});useConn(c,()=>{me.used=1;dir=null;$('mDir').hidden=true;NET.up=true;NET.host=false;lobby()});if(e.channel.readyState=='open')e.channel.onopen()};
  try{await pc.setRemoteDescription({type:'offer',sdp});await pc.setLocalDescription(await pc.createAnswer());await gather(pc);if(dir==me){$('dB').value=enc('B',pc.localDescription);msg('返事ができた。部屋主に送ろう')}}catch(e){msg('このコードは使えない。部屋主に新しく作ってもらおう')}};
 $('dB2').onclick=async()=>{if(!NET.host)return $('dB').value&&copy($('dB').value,$('dB2'));const sdp=dec('B',$('dB').value);if(!sdp||!dir)return msg('コードを読み取れない。友達の返事を最初から最後まで貼ろう');msg('つないでいる…');const me=dir;try{await me.pc.setRemoteDescription({type:'answer',sdp})}catch(e){return msg('この返事は使えない。最初からやり直そう')}setTimeout(()=>{if(dir==me&&!me.used)msg('まだつながらない。2台を同じWi-Fiにするか、「やめる」から新しいコードで試そう')},15000)};
-function lostHost(){if(NET.lost||!NET.up||NET.host)return;if(!NET.on){closeNet();return msg('部屋主との接続が切れた')}NET.lost=1;if(NET.manual)return solo();toast('部屋主との接続が切れた。つなぎ直している…',5);const go=()=>{if(!NET.lost||!NET.up)return;if(++NET.lost>13){solo();return}try{if(NET.peer.disconnected&&!NET.peer.destroyed)NET.peer.reconnect();dial()}catch(e){}setTimeout(go,4000)};setTimeout(go,1000)}
+function lostHost(){if(NET.lost||!NET.up||NET.host)return;if(!NET.on){closeNet();return msg('部屋主との接続が切れた')}NET.lost=1;if(NET.manual)return solo();toast('部屋主との接続が切れた。つなぎ直している…',5);const go=()=>{if(!NET.lost||!NET.up)return;if(++NET.lost>13){solo();return}try{const o=NET.conn;if(o&&!o.dead&&NET.lost>1)o.close(1);dial()}catch(e){}setTimeout(go,5000)};setTimeout(go,1000)}
 /* 部屋がなくなっても、その場から1人で続けられる */
 function solo(){for(const b of bigs)if(b.own&&b.own!=NET.id){b.st='ground';b.own=null}const t=time;for(const p of NET.ps.values())freeSet(p);NET.on=false;run=null;closeNet(1);time=t;G.mt=null;toast('部屋が閉じた。ここからは1人で続けられる',5);save(true)}
 function closeNet(q){if(!q&&!NET.host)post(NET.conn,{t:'bye'});if(NET.host)bcast({t:'end',x:'部屋主が部屋を閉じた'});for(const p of NET.ps.values())freeSet(p);const pr=NET.peer,cs=[NET.conn,...NET.conns.values()];setTimeout(()=>{for(const c of cs)try{c?.close()}catch(e){}try{pr?.destroy()}catch(e){}},300);stopDir();const on=NET.on;NET={...NET,up:false,host:false,conn:null,conns:new Map(),ps:new Map(),peer:null,lost:0,heard:0,running:false};A=null;if(on&&!q)solo();lobby()}
