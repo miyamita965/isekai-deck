@@ -1361,6 +1361,15 @@ const RESIST_BERRY = {}, PINCH_BERRY = {};
 
 
 
+/* 技の詳しい表示（覚える時・道場・図鑑で共通） */
+function moveStats(m) {
+  return `<span class="px-1.5 py-0.5 rounded font-black ${TYPES[m.type].badge}">${TYPES[m.type].name}</span> ${{ phys: '👊物理', spec: '✨特殊', stat: '🔷変化', heal: '💚回復' }[m.cat] || ''} ｜ ${m.power > 1 ? '威力' + m.power + ' / ' : ''}命中${m.acc && !m.sure ? m.acc : '必中'} / PP${m.pp}`;
+}
+function moveCard(id) {
+  const m = MOVES[id];
+  return `<div class="bg-slate-800 border border-slate-600 rounded-2xl p-3"><div class="font-black text-sm text-white">${m.name}</div><div class="text-[11px] font-bold text-sky-300 mt-1">${moveStats(m)}</div><div class="text-xs text-slate-200 mt-1">${moveDesc(m)}</div></div>`;
+}
+
 /* 効果の説明は技データから自動で作る（説明と実際の動きがずれない） */
 function moveDesc(m) {
   const L = [], pct = v => Math.round(v * 100) + '%の確率で';
@@ -5235,6 +5244,7 @@ const UI = {
       <div class="space-y-3">
         <div class="text-xs font-bold text-slate-300">①入れ替える枠を選ぶ → ②下の技を押す（1回 ${cost}G ／ 所持 ${Game.state.money.toLocaleString()}G）。強い技は必要レベルがあります。</div>
         <div class="grid grid-cols-2 gap-2">${[0, 1, 2, 3].map(i => { const m = mon.moves[i] && MOVES[mon.moves[i].id]; return `<button type="button" onclick="UI.openMoves(${idx}, ${i}, '${filter}')" class="text-left rounded-xl p-2 border-2 ${slot === i ? 'border-amber-300 bg-amber-950/50' : 'border-slate-700 bg-slate-900'}"><div class="font-black text-xs text-white">${m ? m.name : '（空き）'}</div><div class="mt-1 text-[10px] text-slate-300">${m ? tag(m) + ' ' + icon(m) + (m.power > 1 ? m.power : '') : '技を追加'}</div></button>`; }).join('')}</div>
+        ${mon.moves[slot] ? moveCard(mon.moves[slot].id) : ''}
         <div class="flex gap-1.5">${Object.entries(F).map(([k, f]) => `<button type="button" onclick="UI.openMoves(${idx}, ${slot}, '${k}')" class="flex-1 py-1.5 rounded-xl text-xs font-black ${filter === k ? 'bg-sky-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${f[0]}</button>`).join('')}</div>
         <div class="space-y-1.5">${all.filter(F[filter][1]).map(m => { const lv = moveLevel(m), has = mon.moves.some(x => x.id === m.id), no = has || lv > mon.level || Game.state.money < cost; return `<button type="button" onclick="UI.teachMove(${idx}, ${slot}, '${m.id}', '${filter}')" ${no ? 'disabled' : ''} class="w-full text-left rounded-xl p-2.5 border border-slate-700 bg-slate-900 ${no ? 'opacity-50' : ''}"><div class="flex items-center justify-between gap-2"><span class="font-black text-sm text-white">${icon(m)} ${m.name}</span><span class="shrink-0">${tag(m)}</span></div><div class="text-[11px] font-bold text-sky-300 mt-0.5">${m.power > 1 ? '威力' + m.power + ' / ' : ''}命中${m.acc && !m.sure ? m.acc : '必中'} / PP${m.pp}${has ? ' ・覚えている' : lv > mon.level ? ` ・Lv.${lv}から` : ''}</div><div class="text-[11px] text-slate-300 mt-0.5">${moveDesc(m)}</div></button>`; }).join('')}</div>
       </div>`);
@@ -5320,13 +5330,13 @@ const UI = {
 
           <div class="bg-slate-900 rounded-2xl p-3 border border-slate-700">
             <div class="text-xs font-bold text-slate-400 mb-1.5">おぼえている技</div>
-            <div class="grid grid-cols-2 gap-1.5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               ${mon.moves.map(ms => {
                 const mv = MOVES[ms.id];
                 return `
                   <div class="bg-slate-800 p-2 rounded-xl border border-slate-700">
                     <div class="font-black text-xs text-white">${mv.name}</div>
-                    <div class="text-[10px] text-slate-300">${TYPES[mv.type].name} / 威力${mv.power || '-'} / PP${ms.pp}</div>
+                    <div class="text-[10px] text-sky-300 mt-0.5">${moveStats(mv)}</div><div class="text-[11px] text-slate-200 mt-0.5">${moveDesc(mv)}</div>
                   </div>
                 `;
               }).join('')}
@@ -5701,6 +5711,7 @@ const UI = {
       const slot = { id: mId, pp: MOVES[mId].pp, maxPp: MOVES[mId].pp };
       if (mon.moves.length < 4) {
         mon.moves.push(slot);
+        await this.showLearned(mon, mId);
       } else {
         const i = await this.askForget(mon, mId);
         if (i < 0) { await say(`${sp.name} は「${MOVES[mId].name}」を覚えずに終わった。`); continue; }
@@ -5711,20 +5722,30 @@ const UI = {
     }
   },
 
+  // 閉じるまで待つ（closeModal が pickForget を呼ぶ）
+  showLearned(mon, id) {
+    return new Promise(resolve => {
+      this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は新しい技を覚えた！`, `<div class="space-y-3">${moveCard(id)}<button type="button" onclick="UI.pickForget(-1)" class="big-btn w-full py-3.5 rounded-2xl bg-amber-400 font-black text-slate-950">OK</button></div>`);
+      this._forget = resolve;
+      this.showBack(false);
+    });
+  },
+
   askForget(mon, newId) {
     return new Promise(resolve => {
       const card = (id, i) => { const m = MOVES[id]; return `
         <button type="button" onclick="UI.pickForget(${i})" class="big-btn w-full text-left rounded-2xl p-3 border-2 flex items-center justify-between ${i < 0 ? 'bg-slate-800 border-slate-500' : 'bg-slate-900 border-slate-600'}">
           <div><div class="font-black text-sm text-white">${m.name}</div>
-          <div class="text-xs text-slate-300 mt-0.5"><span class="px-1.5 py-0.5 rounded font-black ${TYPES[m.type].badge}">${TYPES[m.type].name}</span> 威力${m.power || '-'} / 命中${m.acc} / PP${m.pp}</div></div>
+          <div class="text-[11px] font-bold text-sky-300 mt-0.5">${moveStats(m)}</div><div class="text-xs text-slate-200 mt-1">${moveDesc(m)}</div></div>
           <span class="shrink-0 ml-2 px-3 py-1.5 rounded-xl font-black text-xs ${i < 0 ? 'bg-slate-600 text-white' : 'bg-rose-600 text-white'}">${i < 0 ? 'おぼえない' : 'わすれる'}</span>
         </button>`; };
       this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は「${MOVES[newId].name}」を覚えたい！`, `
         <div class="space-y-2">
           <p class="text-sm font-bold text-amber-200">技が4つあります。代わりに忘れる技を選んでください。</p>
-          ${mon.moves.map((m, i) => card(m.id, i)).join('')}
-          <p class="text-xs font-bold text-sky-300 pt-2">新しい技</p>
+          <p class="text-xs font-bold text-sky-300">新しい技</p>
           ${card(newId, -1)}
+          <p class="text-xs font-bold text-slate-300 pt-2">今の技</p>
+          ${mon.moves.map((m, i) => card(m.id, i)).join('')}
         </div>`);
       this._forget = resolve;
       this.showBack(false);   // 選び終わるまで別の画面へは移れない
@@ -5971,7 +5992,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 3;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 4;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
