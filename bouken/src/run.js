@@ -1,7 +1,7 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, BLESS } from './data.js?v=3';
-import * as C from './core.js?v=3';
-import { createBattle } from './battle.js?v=3';
+import { FOES, BLESS } from './data.js?v=4';
+import * as C from './core.js?v=4';
+import { createBattle } from './battle.js?v=4';
 export const WAVES = 4, CHOOSE = 15, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0 }; let b, B, raidT = 0, age = 0, falls = 0;
@@ -18,9 +18,10 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
       : Array.from({ length: Math.min(6, 2 + Math.floor(rand() * 2) + (f > 4) + (f > 9)) }, () => { const F = FOES[Math.min(3, f < 2 ? 0 : f < 4 ? Math.floor(rand() * 2) : Math.floor(rand() * 4))]; return mk(F, 1, 1); });
     list.forEach((F, i) => b.meet(F, i, list.length)); if (rand() < 0.4) b.finds.push({ x: 9 + rand() * 4, chest: rand() < 0.45 }); on('wave', { boss: isBoss() });
   }
-  function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); s.hoard[k] += n; for (let q = 0; q < Math.min(3, n); q++) on('loot', { t, k, i: i + q * 0.5 }); } // 鈴の強化で、1つが何倍にもなる
+  function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
+  const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 受け台へ転がる
   function drop({ t, skill, by }) {
-    s.kills++; const g = Math.ceil(C.foeGold(s.floor) * t.gold * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); s.gold += g; on('gold', { t, g });
+    s.kills++; const g = Math.ceil(C.foeGold(s.floor) * t.gold * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
     const big = t.size > 1.3, n = (big ? 12 : 1 + (rand() < 0.35)) + (rand() < B.loot ? 1 : 0) + (by?.hero === 'shino' && skill ? 2 : 0); for (let i = 0; i < n; i++) loot(t, s.floor, i);
     if (big || rand() < 0.13 + B.loot * 0.1) gain(C.rollItem(s, s.floor, rand, big ? 0.1 : 0), t);
   }
@@ -28,7 +29,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     s.walk += b.v * dt; for (const f of b.finds) if (!f.open && f.x < -0.8 && b.mates) { f.open = true; on('find', f); for (let i = 0; i < (f.chest ? 6 : 2); i++) loot({ x: f.x, z: -4.5 }, s.floor + (f.chest ? 4 : 0), i); if (f.chest && rand() < 0.35) gain(C.rollItem(s, s.floor, rand, 0.05), { x: f.x, z: -4.5 }); }
     b.finds = b.finds.filter(f => f.x > -15);
   }
-  function gain(i, t) { if (i.r < s.junk) { s.gold += C.sellPrice(i); on('item', { i, t, sold: true }); return; } C.addItem(s, i); on('item', { i, t }); }
+  function gain(i, t) { if (i.r < s.junk) return put({ k: 'g', v: C.sellPrice(i), c: 1 }, t); put({ k: 'i', i }, t); }
   function cleared() {
     if (falls) falls = Math.max(0, falls - 0.25);
     const from = s.floor, old = s.top, jump = C.stride(from, Math.max(...b.units.filter(u => !u.side).map(u => u.atk))); s.floor = Math.min(C.DEEP, from + jump); const up = s.floor > s.top; s.best = Math.max(s.best, s.floor); s.top = Math.max(s.top, s.floor); on('floor', { up, jump, old }); b.heal(1); run.wave = 0;

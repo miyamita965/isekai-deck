@@ -1,8 +1,8 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=3';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=4';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 export const heroOf = id => HEROES.find(h => h.id === id);
-export const fresh = now => ({ v: 1, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], junk: 0, last: now });
+export const fresh = now => ({ v: 1, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], drops: [], junk: 0, last: now });
 
 // --- 装備。{i:番号, t:種類, r:希少さ, l:階, a:特徴, q:出来ばえ, k:鍵}
 export const power = i => i ? 1.09 ** i.l * (1 + 0.32 * i.r) * (1 + i.q / 100) : 1;
@@ -41,6 +41,19 @@ export function fuse(s, r, rand) { // 同じ希少さの弱い物3つ → 一段
   const n = rollItem(s, Math.max(...set.map(i => i.l)), rand, 0, set[Math.floor(rand() * 3)].t); n.r = r + 1; s.bag.push(n); return n;
 }
 
+// --- 受け台。敵が落とした物は、拾うまで手に入らない。{k:'g',v,c} 金貨 / {k:'t',i,n} 宝 / {k:'i',i} 装備
+export const TRAY = { g: 8, t: 14, i: 14 }; // これより増えたら、同じ種類にまとめる。なくなりはしない
+export function addDrop(s, d) { // 置いた物(まとめたときは、まとめ先)を返す
+  const same = s.drops.filter(x => x.k === d.k);
+  if (d.k === 'g' && same.length >= TRAY.g) { const x = same.reduce((a, b) => a.c < b.c ? a : b); x.v = Math.min(BIG, x.v + d.v); x.c++; return x; }
+  if (d.k === 't' && same.length >= TRAY.t) { const x = same.find(x => x.i === d.i); if (x) { x.n += d.n; return x; } }
+  s.drops.push(d); if (d.k === 'i' && same.length >= TRAY.i) { const w = [...same, d].reduce((a, b) => power(a.i) < power(b.i) ? a : b); s.drops.splice(s.drops.indexOf(w), 1); addDrop(s, { k: 'g', v: sellPrice(w.i), c: 1 }); if (w === d) return null; }
+  return d;
+}
+export function collect(s, d) { // 拾う。かばんがいっぱいで売った装備があれば返す
+  const k = s.drops.indexOf(d); if (k < 0) return null; s.drops.splice(k, 1); if (d.k === 'g') s.gold = Math.min(BIG, s.gold + d.v); else if (d.k === 't') s.hoard[d.i] += d.n; else return addItem(s, d.i); return null;
+}
+
 // --- 恒常強化
 export const permAt = (perm, id) => { const k = PERM.findIndex(p => p.id === id); return PERM[k].f(perm?.[k] || 0); };
 export const perm = (s, id) => permAt(s.perm, id);
@@ -74,8 +87,8 @@ export const hoardCount = s => s.hoard.reduce((a, b) => a + b, 0);
 export const hoardGold = s => 1 + 0.03 * Math.sqrt(s.hoard.reduce((n, c, i) => n + c * LOOT[i].v, 0)); // 宝が多いほど金貨が増える
 export const riteStars = s => Math.floor((hoardCount(s) / 100) ** 0.75);
 export function rite(s) { // 宝をぜんぶ捧げて、永続の星に換える。装備と仲間は残る
-  if (hoardCount(s) < RITE) return 0; const n = riteStars(s); Object.assign(s, { stars: s.stars + n, gold: 0, floor: 1, best: 1, cards: [], hoard: LOOT.map(() => 0) }); for (const h in s.lv) s.lv[h] = 1;
-  for (const i of [...s.bag, ...Object.values(s.on).flatMap(g => [g.w, g.c])]) if (i) i.l = Math.max(1, Math.round(i.l * 0.35)); return n;
+  if (hoardCount(s) < RITE) return 0; const n = riteStars(s); Object.assign(s, { stars: s.stars + n, gold: 0, floor: 1, best: 1, cards: [], drops: s.drops.filter(d => d.k === 'i'), hoard: LOOT.map(() => 0) }); for (const h in s.lv) s.lv[h] = 1;
+  for (const i of [...s.bag, ...s.drops.map(d => d.i), ...Object.values(s.on).flatMap(g => [g.w, g.c])]) if (i) i.l = Math.max(1, Math.round(i.l * 0.35)); return n;
 }
 export function rollLoot(floor, rand) { const p = LOOT.map(l => l.f <= floor ? l.w * (1 + Math.min(3, (floor - l.f) * 0.03) * (l.v > 8)) : 0); let x = rand() * p.reduce((a, b) => a + b); for (let i = 0; i < p.length; i++) if ((x -= p[i]) < 0) return i; return 0; }
 export const stride = (f, atk) => { const x = atk / foeHp(f) / 2; return x < 1 ? 1 : Math.min(5 - (f % 5), 2 + Math.floor(Math.log(x) / 1.4)); }; // 一撃で倒せるほど余裕なら、大将の階まで何階か飛ばして進む
@@ -95,6 +108,7 @@ export function clean(o, now) {
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
   s.bag = (Array.isArray(o.bag) ? o.bag : []).slice(0, BAG).map(item).filter(Boolean);
+  s.drops = (Array.isArray(o.drops) ? o.drops : []).slice(0, 80).map(d => { if (d?.k === 'g') return { k: 'g', v: n(d.v, 0, BIG), c: z(d.c, 1, 1e9) }; if (d?.k === 't' && LOOT[d.i]) return { k: 't', i: d.i, n: z(d.n, 1, 1e15) }; const i = d?.k === 'i' && item(d.i); return i ? { k: 'i', i } : null; }).filter(Boolean);
   const p = [...new Set(Array.isArray(o.party) ? o.party : [])].filter(h => heroOf(h)?.join <= s.top).slice(0, PARTY); if (p.length) s.party = p; return s;
 }
 export function fmt(n) {

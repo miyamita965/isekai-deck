@@ -1,6 +1,6 @@
 // この端末への保存。成長と人とのかかわりを1つにまとめ、交換の途中で片方だけ残ることを防ぐ。直前の控えも残す。
-import { clean } from './core.js?v=3';
-import { cleanSocial } from './social.js?v=3';
+import { clean } from './core.js?v=4';
+import { cleanSocial } from './social.js?v=4';
 const KEY = 'bouken.save.v1', BAK = KEY + '.bak';
 export const parse = (t, now) => { try { const o = JSON.parse(t), s = clean(o.s, now); return s ? { s, S: cleanSocial(o.S) } : null; } catch { return null; } };
 export const load = now => { try { return parse(localStorage.getItem(KEY), now) || parse(localStorage.getItem(BAK), now); } catch { return null; } };
