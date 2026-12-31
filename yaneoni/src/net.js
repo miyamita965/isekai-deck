@@ -50,6 +50,7 @@ export async function openNet({ connect, code, onMsg, hubs = HUBS, id = rid(10),
     get up() { return links.filter(l => l.ok).length; }, total: hubs.length,
     get mask() { return links.reduce((v, l) => v | (l.ok ? 1 << l.i : 0), 0); },
     get ping() { const r = links.filter(l => l.ok).map(l => l.rtt); return r.length ? Math.round(Math.min(...r)) : 0; },
+    keep(t, text) { for (const l of links) if (l.ok) try { l.c.publish(t, text, { qos: 1, retain: true }); } catch { /* ランキングを開いたときにも送る */ } }, // 中継サーバーに残す
     forget(pid) { masks.delete(pid); },
     close() { closed = true; clearInterval(timer); for (const l of links) { l.ok = false; try { l.c.end(true); } catch { /* 閉じるだけ */ } } }
   };

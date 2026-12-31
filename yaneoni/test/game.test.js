@@ -7,6 +7,7 @@ import * as W from '../src/world.js?v=3';
 import * as P from '../src/phys.js?v=3';
 import * as B from '../src/bot.js?v=3';
 import * as E from '../src/rate.js?v=3';
+import * as L from '../src/rank.js?v=3';
 import * as K from '../src/skills.js?v=3';
 import * as R from '../src/rules.js?v=3';
 import { openNet, pickHubs } from '../src/net.js?v=3';
@@ -72,6 +73,14 @@ test('別々に始まった試合が1つにまとまったら、ステージも�
 test('みんなで遊ぶは、いつも10人。最初からいた試合だけレートの対象', () => {
   const full = R.TIME.play; R.TIME.play = 12000; let t = 1e6, ended = 0; const X = createSession({ net: null, me: { id: 'AAAAAAAAAA', name: 'わ', look: 0, rate: 1000 }, pub: true, cfg: { m: 'tag', s: '0' }, now: () => t, on: { phase: p => { if (p === 'end') { ended++; assert.ok(X.rated()); assert.ok(E.judge(X.S, X.me.id)); } } } }); const run = s => { for (let k = 0; k < s * 60; k++) { t += 1000 / 60; X.step({ mx: 0, mz: 0, yaw: 0, jump: false, slide: false }); } };
   run(1); assert.equal(Object.keys(X.S.P).length, 10); assert.equal(X.rates().length, 9); X.receive({ f: 'CCCCCCCCCC', t: 'hi', n: 'う', c: 1 }); run(0.1); assert.equal(Object.keys(X.S.P).length, 10); assert.ok(X.S.P.CCCCCCCCCC); X.receive({ f: 'CCCCCCCCCC', t: 'bye' }); run(0.1); assert.equal(Object.keys(X.S.P).length, 10); assert.ok(!X.S.P.CCCCCCCCCC); run(18); assert.equal(ended, 1); run(16); assert.equal(X.S.ph, 'play'); assert.ok(X.rated()); X.S.P[X.me.id].s = 5; run(0.1); assert.ok(X.rated()); delete X.S.P[X.me.id]; run(0.1); assert.equal(X.rated(), false, '入り直しは対象外'); R.TIME.play = full;
+});
+test('ランキング通信: 本人がいなくても見え、消えても戻り、にせものは入らない', async () => {
+  const b1 = await broker(), person = async (n, r, w = 30) => { const me = await L.identity(await L.newKey()), t = Date.now(); return { me, raw: await L.seal(me, { n, r, g: 40, w, c: 1, t }) }; }, see = (b, o = {}) => L.createBoard({ connect: mqtt.connect, hubs: b.map(x => [x.url]), on() {}, patch: 150, ...o });
+  const A = await person('あ', 1300), Z = await person('い', 1500), n = await openNet({ connect: mqtt.connect, hubs: [[b1.url]], code: 'AAAAAA', onMsg() {} }); n.keep(L.PRE + A.me.id, A.raw); await sleep(150); n.close(); // 試合のあとに残す
+  const v = see([b1], { mine: [Z.me.id, Z.raw] }); assert.ok(await until(() => v.list().length === 2)); assert.deepEqual(v.list().map(m => m.n), ['い', 'あ']); await sleep(400);
+  const x = mqtt.connect(b1.url), bad = (id, raw) => x.publish(L.PRE + id, raw, { retain: true, qos: 1 }), E1 = await person('う', 5000, 3); bad(A.me.id, Z.raw); bad(A.me.id, A.raw.replace('1300', '2000')); bad(E1.me.id, E1.raw); bad('x', '{'); await sleep(250); assert.deepEqual(v.list().map(m => m.r), [1500, 1300]);
+  const cache = v.cache(); v.close(); x.end(true); await b1.stop(); const b2 = await broker(), w = see([b2], { cache }); await w.ready; assert.ok(await until(() => w.up === 1)); await sleep(400); const u = see([b2]); assert.ok(await until(() => u.list().length === 2), '書き戻されていない');
+  await w.post(A.me.id, await L.seal(A.me, { gone: 1, t: Date.now() + 5 })); assert.ok(await until(() => u.list().length === 1), 'やめた人が消えない'); w.close(); u.close(); await b2.stop();
 });
 async function player(hubs, code, name) { let s; const early = [], net = await openNet({ connect: mqtt.connect, hubs: hubs.map(b => [b.url]), code, onMsg: m => s ? s.receive(m) : early.push(m) }); s = createSession({ net, me: { id: net.id, name, look: 1 }, cfg: { m: 'tag', b: name === 'え' ? 0 : 1, s: '0' }, on: { skill: (id, k) => s.got.push(k) } }); s.got = []; early.forEach(m => s.receive(m)); s.i = { mx: 0, mz: 0, yaw: 0, jump: false, slide: false }; s.t = setInterval(() => { s.step(s.i); s.frame(); }, 16); s.kill = () => { clearInterval(s.t); s.net.close(); }; return s; }
 test('通信: 位置が届き、タッチが全員に伝わり、親が落ちても続く', async () => {

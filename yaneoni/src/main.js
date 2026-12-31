@@ -4,6 +4,7 @@ import { createSession, clean, MAX } from './session.js?v=3';
 import { openNet, rid, HUBS } from './net.js?v=3';
 import { MODES, ranking } from './rules.js?v=3';
 import { DT } from './phys.js?v=3';
+import * as Rank from './rank.js?v=3';
 import * as Rate from './rate.js?v=3';
 import { SKILLS } from './skills.js?v=3';
 import { STAGES, COUNT, stage } from './world.js?v=3';
@@ -18,7 +19,24 @@ const touch = matchMedia('(pointer:coarse)').matches; document.body.classList.to
 
 let rate = Rate.load(store.get('rate', '')); me.rate = rate.r;
 function rateBox() { const k = Rate.rankOf(rate.r); $('rate').style.setProperty('--c', k.color); text('rname', k.name); text('rnum', String(rate.r)); text('rnote', rate.g ? `${rate.g}戦 ${rate.w}勝` + (k.next ? `　次まで ${k.next}` : '') : '「みんなで遊ぶ」で勝つと上がる'); }
-function addRate(d, win) { const a = Rate.rankOf(rate.r); rate = { r: Rate.clampRate(rate.r + d), g: rate.g + 1, w: rate.w + (win ? 1 : 0) }; me.rate = rate.r; if (X) X.me.rate = rate.r; store.set('rate', JSON.stringify(rate)); rateBox(); return Rate.rankOf(rate.r).i > a.i; }
+function addRate(d, win) { const a = Rate.rankOf(rate.r); rate = { r: Rate.clampRate(rate.r + d), g: rate.g + 1, w: rate.w + (win ? 1 : 0) }; me.rate = rate.r; if (X) X.me.rate = rate.r; store.set('rate', JSON.stringify(rate)); rateBox(); share(X?.net); return Rate.rankOf(rate.r).i > a.i; }
+// ---- 全国ランキング
+let ident = null, board = null, boardAt = 0; const shareOn = () => store.get('share', '1') === '1';
+const who = () => ident ||= (async () => { let k = null; try { k = JSON.parse(store.get('key', '')); } catch { /* はじめて */ } try { return await Rank.identity(k); } catch { k = await Rank.newKey(); store.set('key', JSON.stringify(k)); return Rank.identity(k); } })();
+async function sealed() { const id = await who(), t = Math.max(Date.now(), +store.get('t', 0) + 1); store.set('t', t); return [id.id, await Rank.seal(id, shareOn() ? { n: me.name, c: me.look, r: rate.r, g: rate.g, w: rate.w, t } : { gone: 1, t })]; }
+async function share(net) { if (!net || !rate.g || !shareOn()) return; try { const [id, raw] = await sealed(); net.keep(Rank.PRE + id, raw); } catch (e) { console.warn(e); } }
+async function openBoard() {
+  if (board) return; $('name').onchange(); show('board', true); $('share').checked = shareOn(); const my = await who(); let cache = []; try { cache = JSON.parse(store.get('board', '[]')); } catch { /* 空で始める */ }
+  if ($('board').hidden || board) return; boardAt = Date.now(); board = Rank.createBoard({ connect: window.mqtt.connect, hubs, cache: Array.isArray(cache) ? cache : [], mine: rate.g ? await sealed() : null, on: () => drawBoard(my.id) }); drawBoard(my.id); for (const s of [3000, 10000]) setTimeout(() => board && drawBoard(my.id), s);
+}
+function drawBoard(id) {
+  if (!board) return; const L = board.list(), i = L.findIndex(m => m.id === id), late = Date.now() - boardAt;
+  text('bstate', board.up ? (L.length ? `${L.length}人中` + (i >= 0 ? ` ${i + 1}位` : '　きみはまだ入っていません') : late < 3000 ? '読み込んでいます…' : 'まだだれもいません。最初の1人になろう') : late < 10000 ? 'つないでいます…' : 'つながりません。前に見た順位を出しています');
+  const row = (m, n) => { const li = document.createElement('li'), k = Rate.rankOf(m.r), add = (t, s, c) => { const e = document.createElement(t); e.textContent = s; if (c) e.style.setProperty('--c', c); li.append(e); }; add('em', n); add('i', '', CHARS[m.c].c); add('b', clean(m.n) || 'ともだち'); add('small', k.name, k.color); add('strong', m.r); if (m.id === id) li.className = 'me'; return li; };
+  $('blist').replaceChildren(...L.slice(0, 50).map((m, n) => row(m, n + 1)), ...(i >= 50 ? [row(L[i], i + 1)] : []));
+}
+function closeBoard() { show('board', false); if (!board) return; store.set('board', JSON.stringify(board.cache())); board.close(); board = null; }
+$('ranking').onclick = openBoard; $('bclose').onclick = closeBoard; $('share').onchange = async () => { store.set('share', $('share').checked ? '1' : '0'); if (board && rate.g) board.post(...await sealed()); };
 let V = null, X = null, menu = false, busy = 0, sens = +store.get('sens', 5) || 5; snd.on = store.get('snd', '1') === '1';
 const look = { yaw: 0, pitch: 0 }, keys = new Set(), stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, drag = { id: null, x: 0, y: 0 }, btn = { jump: false, slide: false };
 
@@ -33,7 +51,7 @@ $('world').onclick = () => enter('OPEN', true); $('solo').onclick = () => enter(
 function join() { const c = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) return say('あいことばは6文字です'); enter(c); }
 
 async function enter(code, pub = false) {
-  if (!V || X) return; wake(); $('name').onchange(); const my = ++busy, lock = v => { for (const b of $('home').querySelectorAll('button')) b.disabled = v; }; lock(true); say(code ? 'つないでいます…' : '');
+  if (!V || X) return; closeBoard(); wake(); $('name').onchange(); const my = ++busy, lock = v => { for (const b of $('home').querySelectorAll('button')) b.disabled = v; }; lock(true); say(code ? 'つないでいます…' : '');
   try {
     let net = null, sess = null;
     if (code) {
