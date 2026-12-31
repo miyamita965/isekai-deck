@@ -15,6 +15,8 @@
     -webkit-touch-callout: none;
     font-family: 'M PLUS Rounded 1c', sans-serif;
   }
+  #modal-back-btn, #modal-back-btn ~ button { white-space: nowrap; flex-shrink: 0; }
+  input, textarea { user-select: text; -webkit-user-select: text; }
   html, body {
     margin: 0;
     padding: 0;
@@ -250,7 +252,7 @@
         📷 視点
       </button>
       <button type="button" onclick="UI.openMainMenu()" class="big-btn px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-500 border-2 border-sky-300 font-black text-xs sm:text-sm text-white">
-        📱 メニュー
+        📱 メニュー<span id="quest-badge" class="hidden ml-1 px-1.5 rounded-full bg-rose-600 text-white">0</span>
       </button>
     </div>
   </div>
@@ -1332,6 +1334,7 @@ const Look = {
 
 /* ---------- お知らせ（アップデートの内容）。公開のたびに先頭へ足す ---------- */
 const CHANGELOG = [
+  { v: 10, date: '2026年12月31日', items: ['「依頼と実績」を追加。依頼をこなすとお金と道具がもらえます。', '29個の実績と称号を追加。つけた称号は、ほかの人から名前の上に見えます。', 'モンスターにニックネームを付けられるようになりました（3D詳細の画面）。', 'PCボックスに検索・並び順・お気に入りを追加。'] },
   { v: 9, date: '2026年12月31日', items: ['セーブが消えにくくなりました。2か所に保存し、自動で控えも残します。', 'まちがえて「はじめから」や消去をしても、「控えから戻す」で元に戻せます。', 'セーブをファイルに保存できるようになりました（メニューの「セーブデータ管理」）。', '2つの画面で同時に開いた時、古いデータで上書きされる不具合を直しました。'] },
   { v: 8, date: '2026年12月30日', items: ['データの引っ越しが簡単に。今の端末の「別の端末へ送る」に出る8文字を、新しい端末の「引き継ぎ」に入れるだけです。'] },
   { v: 7, date: '2026年12月30日', items: ['各エリアに「服屋」を追加。髪型・ぼうし・服・アクセサリーを自由に変えられます（無料）。友達からも見えます。', 'メニューに「お知らせ」を追加。アップデートの内容をここで確認できます。'] },
@@ -2659,6 +2662,9 @@ function disposeTree(obj) {
   });
 }
 
+// ニックネームがあればそれを、なければ種類の名前を出す
+const nameOf = m => m.nick || MONSTER_DB[m.speciesId].name;
+
 /* ============================================================================
    7. モンスター個体生成＆ステータス計算
 ============================================================================ */
@@ -2923,6 +2929,7 @@ const Save = {
       ['ivs', 'evs'].forEach(k => { if (!obj(m[k])) m[k] = {}; ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].forEach(j => { m[k][j] = num(m[k][j], 0); }); });
       if (!has(NATURES, m.nature)) m.nature = 'hardy'; if (!has(ABILITIES, m.ability)) m.ability = sp.ability;
       if (m.heldItem && !ITEM_DB[m.heldItem]) m.heldItem = null;
+      m.nick = clean(m.nick, 8).trim(); if (!m.nick) delete m.nick;
       m.moves = (Array.isArray(m.moves) ? m.moves : []).filter(x => x && has(MOVES, x.id)); if (!m.moves.length) m.moves = createMonsterInstance(m.speciesId, m.level).moves;
       m.moves.forEach(x => { x.maxPp = num(x.maxPp, MOVES[x.id].pp); x.pp = num(x.pp, x.maxPp); });
       m.hp = Math.max(0, num(m.hp, 1)); recalcStats(m, false);
@@ -2932,6 +2939,7 @@ const Save = {
     S.party = (Array.isArray(S.party) ? S.party : []).filter(fix); S.box = (Array.isArray(S.box) ? S.box : []).filter(fix);
     S.box.push(...back.filter(fix)); S.box.unshift(...S.party.splice(6));
     if (lost.length) S.lost = lost; else delete S.lost;
+    Quest.repair(S);
     if (!S.party.length && S.box.length) S.party.push(S.box.shift());
     if (!S.party.length) throw new Error('no monsters');
   },
@@ -3252,6 +3260,7 @@ const Game = {
     document.getElementById('hud-stage-name').textContent = st.name;
     document.getElementById('hud-money').textContent = this.state.money.toLocaleString();
     document.getElementById('hud-badges').textContent = this.state.badges.filter(Boolean).length;
+    Quest.check();
     document.getElementById('hud-dex').textContent = Object.values(this.state.pokedex).filter(d => d.caught).length;
   },
 
@@ -3855,7 +3864,7 @@ const Overworld = {
   clearRoamers() { this.roamers.forEach(r => disposeTree(r.g)); this.roamers = []; },
   spawnRoamer(near) {
     const P = this.player.position, a = Math.random() * 6.283, d = near || 17 + Math.random() * 15, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d, i = World.regionAt(x, z); if (i < 0 || World.blocked(x, z) || Math.hypot(x - World.C[i][0], z - World.C[i][1]) < 13) return null;
-    const st = STAGES[i], mon = createMonsterInstance(st.pool[Math.floor(Math.random() * st.pool.length)], st.lvMin + Math.floor(Math.random() * (st.lvMax - st.lvMin + 1))), g = new THREE.Group(), m = MeshFactory.createMonsterMesh(mon.speciesId, mon.isShiny), tag = StageArt.sign(`${MONSTER_DB[mon.speciesId].name} Lv.${mon.level}${mon.isShiny ? ' ★' : ''}`, mon.isShiny ? 0xfde047 : 0x94a3b8); m.scale.multiplyScalar(0.92); tag.scale.setScalar(0.95); tag.position.y = 1.6 + m.userData.baseScale * 1.55; tag.rotation.order = 'YXZ'; g.add(m, tag); g.position.set(x, World.walkY(x, z), z); this.actors.add(g); const k = Math.random(), r = { g, m, tag, mon, mood: mon.level >= Game.state.party[0].level - 3 && k < 0.45 ? 'chase' : k > 0.8 ? 'flee' : 'calm', dir: Math.random() * 6.283, t: 0, go: true }; this.roamers.push(r); return r;
+    const st = STAGES[i], mon = createMonsterInstance(st.pool[Math.floor(Math.random() * st.pool.length)], st.lvMin + Math.floor(Math.random() * (st.lvMax - st.lvMin + 1))), g = new THREE.Group(), m = MeshFactory.createMonsterMesh(mon.speciesId, mon.isShiny), tag = StageArt.sign(`${nameOf(mon)} Lv.${mon.level}${mon.isShiny ? ' ★' : ''}`, mon.isShiny ? 0xfde047 : 0x94a3b8); m.scale.multiplyScalar(0.92); tag.scale.setScalar(0.95); tag.position.y = 1.6 + m.userData.baseScale * 1.55; tag.rotation.order = 'YXZ'; g.add(m, tag); g.position.set(x, World.walkY(x, z), z); this.actors.add(g); const k = Math.random(), r = { g, m, tag, mon, mood: mon.level >= Game.state.party[0].level - 3 && k < 0.45 ? 'chase' : k > 0.8 ? 'flee' : 'calm', dir: Math.random() * 6.283, t: 0, go: true }; this.roamers.push(r); return r;
   },
   updateRoamers(dt, t) {
     const P = this.player.position; this.roamT -= dt; if (this.roamT <= 0) { this.roamT = 0.9; if (this.roamers.length < Quality.roam) this.spawnRoamer(); }
@@ -4167,6 +4176,7 @@ const Fx = {
 const Evolve = {
   off: false,
   play(from, to, shiny) {
+    Quest.hit('evolve');
     SFX.overdrive(); if (this.off || typeof THREE === 'undefined') return Promise.resolve();
     return new Promise(done => {
       const w = document.createElement('div'); w.style.cssText = 'position:fixed;inset:0;z-index:10090;background:radial-gradient(circle at 50% 45%,#31488f,#0a0f26 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;transition:opacity .35s';
@@ -4227,7 +4237,7 @@ const Battle = {
   alive(s) { return this.roster(s).map((m, i) => i).filter(i => i !== this.idx(s) && this.roster(s)[i].hp > 0); },
   mesh(s) { return s === 'p' ? this.pMesh : this.eMesh; },
   sp(s) { return MONSTER_DB[this.mon(s).speciesId]; },
-  label(s) { return (s === 'p' ? '' : 'あいての ') + this.sp(s).name; },
+  label(s) { return (s === 'p' ? '' : 'あいての ') + nameOf(this.mon(s)); },
   newVol() { return { st: { atk: 0, def: 0, spa: 0, spd: 0, spe: 0, acc: 0, eva: 0 }, fresh: true, guard: 0, guarded: false, flinch: false, seed: false, confuse: 0, taunt: 0, lock: null, tox: 0, hitPhys: 0 }; },
   newSide() { return { rock: 0, spike: 0, phys: 0, spec: 0, tail: 0 }; },
 
@@ -4235,7 +4245,7 @@ const Battle = {
     this.isBoss = false; this.bossData = null; this.aiLevel = 0; this.tower = null;
     this.enemyTeam = [wildMon];
     BGM.play('wild');
-    this.begin(`野生の ${MONSTER_DB[wildMon.speciesId].name}${wildMon.isShiny ? '✨' : ''} が飛び出してきた！`);
+    this.begin(`野生の ${nameOf(wildMon)}${wildMon.isShiny ? '✨' : ''} が飛び出してきた！`);
   },
 
   startBoss(boss, team) {
@@ -4278,7 +4288,7 @@ const Battle = {
     this.setLog(introMsg);
     SFX.tap();
     this.busy = true;
-    this.opening = this.runOpening().catch(e => console.error(e)).then(() => { this.busy = false; if (this.pvp) { this.pvp.need = 'act'; this.setLog(`${this.sp('p').name} はどうする？`); } });
+    this.opening = this.runOpening().catch(e => console.error(e)).then(() => { this.busy = false; if (this.pvp) { this.pvp.need = 'act'; this.setLog(`${nameOf(this.mon('p'))} はどうする？`); } });
   },
 
   async runOpening() {
@@ -4401,7 +4411,7 @@ const Battle = {
     const badge = t => `<span class="text-[10px] px-1.5 py-0.5 rounded font-black ${TYPES[t].badge}">${TYPES[t].name}</span>`;
     ['e', 'p'].forEach(s => {
       const m = this.mon(s), sp = MONSTER_DB[m.speciesId], $ = k => document.getElementById(`btl-${s}-${k}`), v = this.vol[s], F = this.field[s];
-      $('name').textContent = sp.name + (m.isShiny ? '✨' : '');
+      $('name').textContent = nameOf(m) + (m.isShiny ? '✨' : '');
       $('lv').textContent = `Lv.${m.level}`;
       const stt = m.status ? `<span class="text-[10px] px-1.5 py-0.5 rounded font-black text-white ${STATUS_INFO[m.status][1]}">${STATUS_INFO[m.status][0]}</span>` : '';
       $('types').innerHTML = sp.types.map(badge).join('') + stt;
@@ -4466,7 +4476,7 @@ const Battle = {
   showMoveInfo() {
     if (this.busy) return;
     const card = m => `<div class="bg-slate-900 border border-slate-700 rounded-2xl p-3"><div class="flex items-center gap-2"><span class="font-black text-sm text-white">${m.name}</span><span class="text-[10px] px-1.5 py-0.5 rounded font-black ${TYPES[m.type].badge}">${TYPES[m.type].name}</span></div><div class="text-xs text-sky-300 font-bold mt-1">${m.power > 1 ? '威力' + m.power + ' / ' : ''}命中${m.acc && !m.sure ? m.acc : '必中'} / PP${m.pp}</div><div class="text-xs text-slate-200 mt-1">${moveDesc(m)}</div></div>`;
-    const ab = m => { const a = ABILITIES[m.ability]; return `<div class="bg-slate-800 rounded-2xl p-3 text-xs"><b class="text-amber-300">${MONSTER_DB[m.speciesId].name} の特性: ${a.name}</b><div class="text-slate-200 mt-1">${a.desc}</div>${m === this.pMon && m.heldItem ? `<div class="text-purple-300 mt-1">🎒 ${ITEM_DB[m.heldItem].desc}</div>` : ''}</div>`; };
+    const ab = m => { const a = ABILITIES[m.ability]; return `<div class="bg-slate-800 rounded-2xl p-3 text-xs"><b class="text-amber-300">${nameOf(m)} の特性: ${a.name}</b><div class="text-slate-200 mt-1">${a.desc}</div>${m === this.pMon && m.heldItem ? `<div class="text-purple-300 mt-1">🎒 ${ITEM_DB[m.heldItem].desc}</div>` : ''}</div>`; };
     const s = { p: this.speed('p'), e: this.speed('e') };
     UI.openModal('📖 わざ・特性の説明', `<div class="space-y-2">${this.pMon.moves.map(m => card(MOVES[m.id])).join('')}${ab(this.pMon)}${this.tower ? '' : ab(this.eMon)}<div class="text-xs text-slate-300 font-bold p-1">すばやさ: ${s.p >= s.e ? '今は自分のほうが速い' : '今は相手のほうが速い'}${this.field.room ? '（さかさまルーム中なので遅いほうが先に動く）' : ''}</div></div>`);
   },
@@ -4478,14 +4488,14 @@ const Battle = {
     Fx.aura('p');
     if (this.pMesh) this.pMesh.scale.multiplyScalar(1.15);
     this.updateBattleHUD();
-    this.setLog(`🔥 ${this.sp('p').name} がオーバードライブ覚醒！ 交代するまで技の威力が上がる！`);
+    this.setLog(`🔥 ${nameOf(this.mon('p'))} がオーバードライブ覚醒！ 交代するまで技の威力が上がる！`);
   },
 
   async activateMega() {
     const m = this.pMon;
     if (this.megaUsed || this.busy || !Mega.can(m)) return;
     this.busy = true; this.megaUsed = true;
-    const before = this.sp('p').name;
+    const before = nameOf(this.mon('p'));
     Mega.apply(m);
     SFX.overdrive(); Fx.aura('p');
     this.rebuildCombatantMeshes('p');
@@ -4493,7 +4503,7 @@ const Battle = {
     await this.say(`💠 ${before} は ${this.sp('p').name} に変異した！`, 900);
     await this.entryAbility('p');
     this.busy = false;
-    this.setLog(`${this.sp('p').name} はどうする？`);
+    this.setLog(`${nameOf(this.mon('p'))} はどうする？`);
   },
 
   /* ---------- 計算 ---------- */
@@ -4664,7 +4674,7 @@ const Battle = {
     finally {
       this.busy = false;
       document.getElementById('btl-moves-grid').style.opacity = 1;
-      if (this.active) { if (this.pvp) { this.pvp.turn++; this.pvp.need = 'act'; } this.updateBattleHUD(); this.renderMoveButtons(); this.setLog(`${this.sp('p').name} はどうする？`); }
+      if (this.active) { if (this.pvp) { this.pvp.turn++; this.pvp.need = 'act'; } this.updateBattleHUD(); this.renderMoveButtons(); this.setLog(`${nameOf(this.mon('p'))} はどうする？`); }
     }
   },
 
@@ -4818,14 +4828,14 @@ const Battle = {
   async sendOut(s, i, quiet) {
     const old = this.mon(s);
     if (old.hp > 0) {
-      if (!quiet) await this.say(this.pvp ? `${this.label(s)}、戻れ！` : s === 'p' ? `${this.sp(s).name}、戻れ！` : `${this.bossData ? this.bossData.name : '相手'} は ${this.sp(s).name} を引っ込めた！`, 550);
+      if (!quiet) await this.say(this.pvp ? `${this.label(s)}、戻れ！` : s === 'p' ? `${nameOf(this.mon(s))}、戻れ！` : `${this.bossData ? this.bossData.name : '相手'} は ${nameOf(this.mon(s))} を引っ込めた！`, 550);
       if (old.ability === 'regrowth') old.hp = Math.min(old.maxHp, old.hp + Math.floor(old.maxHp / 3));
     }
     if (s === 'p') { this.playerIdx = i; this.odActive = false; } else { this.enemyIdx = i; this.eOdActive = false; if (!this.tower) Game.registerDex(this.eMon.speciesId, false); }
     this.vol[s] = this.newVol();
     this.rebuildCombatantMeshes(s); Fx.appear(s); SFX.appear();
     this.updateBattleHUD(); if (s === 'p') this.renderMoveButtons();
-    await this.say(this.pvp ? `${this.label(s)} が出てきた！` : s === 'p' ? `ゆけっ！ ${this.sp(s).name}！` : `${this.bossData ? this.bossData.name : '相手'} は ${this.sp(s).name} を繰り出した！`, 750);
+    await this.say(this.pvp ? `${this.label(s)} が出てきた！` : s === 'p' ? `ゆけっ！ ${nameOf(this.mon(s))}！` : `${this.bossData ? this.bossData.name : '相手'} は ${nameOf(this.mon(s))} を繰り出した！`, 750);
     const m = this.mon(s), F = this.field[s];
     if (m.ability !== 'serenemind' && m.heldItem !== HOLD.boots) {
       if (F.rock) { const T = this.sp(s).types, k = T.filter(t => ['flying', 'fire', 'ice'].includes(t)).length - T.filter(t => ['ground', 'fighting'].includes(t)).length; this.hurt(s, m.maxHp / 8 * Math.pow(2, k)); Fx.hit(s, 1); SFX.hit(1); await this.say(`${this.label(s)} に とがった岩が食いこんだ！`, 600); }
@@ -4868,13 +4878,13 @@ const Battle = {
   async settle() {
     for (let g = 0; g < 14 && this.active; g++) {
       if (this.eMon.hp <= 0) {
-        const down = this.eMon; Fx.faint('e'); SFX.faint(); await this.say(`${this.sp('e').name} はたおれた！`, 800);
-        if (!this.tower) { await this.rollAndGrantDrops(down, this.isBoss); await this.distributePartyExpAndEv(down); }
+        const down = this.eMon; Fx.faint('e'); SFX.faint(); await this.say(`${nameOf(this.mon('e'))} はたおれた！`, 800);
+        if (!this.tower) { Quest.hit('beat', down); await this.rollAndGrantDrops(down, this.isBoss); await this.distributePartyExpAndEv(down); }
         if (!this.alive('e').length) return this.win();
         if (this.pMon.hp > 0 || this.alive('p').length) { const next = this.pvp ? await this.pvpFoePick(false) : AI.bestSwitch('e'); if (!this.active) return; await this.sendOut('e', next); }
       }
       if (this.pMon.hp <= 0) {
-        Fx.faint('p'); SFX.faint(); await this.say(`${this.sp('p').name} はたおれた！`, 800);
+        Fx.faint('p'); SFX.faint(); await this.say(`${nameOf(this.mon('p'))} はたおれた！`, 800);
         const L = this.alive('p'); if (!L.length) return this.lose();
         const i = L.length === 1 ? L[0] : await UI.askSwitch(false); await this.sendOut('p', L.includes(i) ? i : L[0]);
       }
@@ -4907,6 +4917,7 @@ const Battle = {
 
   async win() {
     BGM.jingle('win', true);
+    if (this.isBoss && !this.tower) Quest.hit('boss');
     if (this.tower) { await this.say(`🏆 ${this.bossData.name} に勝った！`, 1100); return this.endTower(true); }
     const mult = (Game.state.bag[183] > 0 ? 2 : 1) * (this.pMon.heldItem === 163 ? 2 : 1);
     if (this.isBoss) {
@@ -4958,7 +4969,7 @@ const Battle = {
         recalcStats(member, false);
         SFX.levelUp();
         this.updateBattleHUD();
-        this.setLog(`🎉 ${MONSTER_DB[member.speciesId].name} は Lv.${member.level} にレベルアップ！`);
+        this.setLog(`🎉 ${nameOf(member)} は Lv.${member.level} にレベルアップ！`);
         await this.wait(700);
 
         const mSp = MONSTER_DB[member.speciesId];
@@ -4980,7 +4991,7 @@ const Battle = {
 
     this.updateBattleHUD();
     if (benchedGotExp) {
-      this.setLog(`🎓 戦った${MONSTER_DB[this.pMon.speciesId].name}と控えの手持ち全員に経験値が入った！`);
+      this.setLog(`🎓 戦った${nameOf(this.pMon)}と控えの手持ち全員に経験値が入った！`);
       await this.wait(750);
     }
   },
@@ -5006,7 +5017,7 @@ const Battle = {
     return this.turn({ t: 'fn', run: () => this.throwBall(ballId) });
   },
   async throwBall(ballId) {
-    const ball = ITEM_DB[ballId], t = this.eMon, name = this.sp('e').name; Game.state.bag[ballId]--;
+    const ball = ITEM_DB[ballId], t = this.eMon, name = nameOf(this.mon('e')); Game.state.bag[ballId]--;
     this.setLog(`🔴 ${ball.name} を投げた！`); await Fx.ball(ball.color);
     const hpF = (3 * t.maxHp - 2 * t.hp) / (3 * t.maxHp), stM = ['slp', 'frz'].includes(t.status) ? 2 : t.status ? 1.5 : 1, ch = Game.state.bag[184] > 0 ? 1.35 : 1;
     const prob = ball.rate >= 100 ? 1 : Math.min(0.98, hpF * 0.44 * this.ballRate(ball) * stM * ch);
@@ -5017,6 +5028,7 @@ const Battle = {
     BGM.jingle('catch', true); await this.say(`🎊 カチッ！ ${name}${t.isShiny ? '✨' : ''} を捕まえた！`, 1000);
     await this.rollAndGrantDrops(t, false); await this.distributePartyExpAndEv(t);
     if (ballId === 8) { recalcStats(t, true); t.status = null; }
+    Quest.hit('catch', t);
     if (Game.addMonster(t) === 'box') await this.say(`💻 手持ちがいっぱいのため ${name} はPCボックスへ転送された！`, 800);
     this.finishBattle();
   },
@@ -5127,7 +5139,7 @@ const Tower = {
         <div class="bg-purple-950/70 border border-purple-400/60 rounded-2xl p-3 text-xs text-purple-100 leading-relaxed"><b class="text-sm text-amber-300">最高 ${r.best}連勝 ／ 通算 ${r.wins}勝</b><br>全員Lv50にそろえた3対3の勝ち抜き戦です。努力値・性格・技・持ち物が勝負を決めます。道具は使えず、経験値も入りませんが、手持ちは減りません。</div>
         <div class="grid grid-cols-2 gap-2"><button type="button" onclick="Tower.open('mine')" class="py-2 rounded-xl font-black text-xs ${this.mode === 'mine' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">自分のモンスター</button><button type="button" onclick="Tower.open('rent')" class="py-2 rounded-xl font-black text-xs ${this.mode === 'rent' ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">レンタル</button></div>
         <button type="button" onclick="Tower.start()" ${err ? 'disabled' : ''} class="big-btn w-full py-3 rounded-2xl bg-gradient-to-r from-purple-500 to-rose-500 font-black text-sm text-white">${err || '⚔️ この3匹で挑戦する！（1匹目が先発）'}</button>
-        <div class="space-y-2">${L.map((m, i) => { const sp = MONSTER_DB[m.speciesId], k = this.picks.indexOf(i); return `<button type="button" onclick="Tower.toggle(${i})" class="w-full text-left rounded-2xl p-2.5 border-2 ${k >= 0 ? 'bg-purple-900/70 border-amber-300' : 'bg-slate-900 border-slate-700'}"><div class="flex justify-between"><span class="font-black text-sm text-white">${k >= 0 ? `<span class="text-amber-300">${k + 1}. </span>` : ''}${sp.name}${m.isShiny ? '✨' : ''}</span><span>${sp.types.map(t => `<span class="text-[10px] px-1.5 py-0.5 rounded font-black ${TYPES[t].badge}">${TYPES[t].name}</span>`).join(' ')}</span></div><div class="text-[11px] text-slate-300 mt-1">${m.moves.map(x => MOVES[x.id].name).join(' / ')}</div><div class="text-[11px] text-purple-300 mt-0.5">${ABILITIES[m.ability].name} ｜ ${m.heldItem ? ITEM_DB[m.heldItem].name : '持ち物なし'}</div></button>`; }).join('')}</div>
+        <div class="space-y-2">${L.map((m, i) => { const sp = MONSTER_DB[m.speciesId], k = this.picks.indexOf(i); return `<button type="button" onclick="Tower.toggle(${i})" class="w-full text-left rounded-2xl p-2.5 border-2 ${k >= 0 ? 'bg-purple-900/70 border-amber-300' : 'bg-slate-900 border-slate-700'}"><div class="flex justify-between"><span class="font-black text-sm text-white">${k >= 0 ? `<span class="text-amber-300">${k + 1}. </span>` : ''}${nameOf(m)}${m.isShiny ? '✨' : ''}</span><span>${sp.types.map(t => `<span class="text-[10px] px-1.5 py-0.5 rounded font-black ${TYPES[t].badge}">${TYPES[t].name}</span>`).join(' ')}</span></div><div class="text-[11px] text-slate-300 mt-1">${m.moves.map(x => MOVES[x.id].name).join(' / ')}</div><div class="text-[11px] text-purple-300 mt-0.5">${ABILITIES[m.ability].name} ｜ ${m.heldItem ? ITEM_DB[m.heldItem].name : '持ち物なし'}</div></button>`; }).join('')}</div>
         ${this.mode === 'rent' ? '<button type="button" onclick="Tower.rental=null;Tower.open(\'rent\')" class="w-full py-2 rounded-xl bg-slate-700 font-black text-xs text-white">🔄 レンタルを入れ替える</button>' : ''}
       </div>`);
   },
@@ -5137,6 +5149,7 @@ const Tower = {
   result(run, won) {
     this.run = run; const r = this.rec; let prize = '';
     if (won) {
+      Quest.hit('tower');
       run.streak++; r.wins++; r.best = Math.max(r.best, run.streak); const g = 400 + run.streak * 200; Game.state.money += g; prize = `💰 ${g.toLocaleString()}G`;
       if (run.streak % 3 === 0) { const L = Object.values(ITEM_DB).filter(i => i.cat === 'もちもの' && i.dropOnly), it = run.streak % 10 === 0 ? ITEM_DB[144] : L[Math.floor(Math.random() * L.length)]; Game.state.bag[it.id] = (Game.state.bag[it.id] || 0) + 1; prize += `　🎁 ${it.name}`; }
     }
@@ -5178,7 +5191,7 @@ const Fusion = {
     const card = ({ m, where }) => {
       const sp = MONSTER_DB[m.speciesId], k = this.sel.indexOf(m.uid);
       return `<button type="button" onclick="Fusion.toggle('${m.uid}')" class="text-left rounded-2xl p-2.5 border-2 ${k >= 0 ? 'bg-fuchsia-900 border-amber-300' : 'bg-slate-900 border-slate-700'}">
-        <div class="font-black text-xs text-white">${k >= 0 ? (k === 0 ? '【土台】' : '【素材】') : ''}${sp.name}${m.isShiny ? '✨' : ''} Lv.${m.level}</div>
+        <div class="font-black text-xs text-white">${k >= 0 ? (k === 0 ? '【土台】' : '【素材】') : ''}${nameOf(m)}${m.isShiny ? '✨' : ''} Lv.${m.level}</div>
         <div class="text-[11px] text-slate-300">${sp.types.map(t => TYPES[t].name).join('・')} ／ ${where}</div></button>`;
     };
     let head = `<p class="text-xs text-slate-300">1匹目が<b class="text-amber-300">体の土台</b>、2匹目が<b class="text-amber-300">耳・角・羽・しっぽ・色</b>の素材です。合体すると<b class="text-rose-300">元の2匹はいなくなり</b>、持ち物はバッグに戻ります。</p>`;
@@ -5262,7 +5275,7 @@ const Fusion = {
     const all = this.list().map(x => x.m);
     const [a, b] = this.sel.map(u => all.find(m => m.uid === u));
     if (!a || !b || !this.moves.length) return;
-    if (!btn.dataset.ok) { btn.dataset.ok = 1; btn.textContent = `${MONSTER_DB[a.speciesId].name}と${MONSTER_DB[b.speciesId].name}はいなくなります。もう一度押す`; return; }
+    if (!btn.dataset.ok) { btn.dataset.ok = 1; btn.textContent = `${nameOf(a)}と${nameOf(b)}はいなくなります。もう一度押す`; return; }
 
     S.fused = S.fused || {};
     S.fuseSeq = (S.fuseSeq || 0) + 1;
@@ -5300,6 +5313,7 @@ const Fusion = {
     Object.keys(S.fused).forEach(k => { if (!used.has(Number(k))) delete S.fused[k]; });
     if (typeof Tower !== 'undefined') Tower.picks = [];
     this.sel = []; this.moves = [];
+    Quest.hit('fuse');
     Game.autoSave();
     try { if (Overworld.player) Overworld.rebuildFollower(); } catch (e) { console.warn(e); }
     this.reveal(child, d);
@@ -5379,6 +5393,159 @@ const Mega = {
     recalcStats(m, false);
   }
 };
+
+/* ============================================================================
+   依頼と実績
+   依頼は3つまで同時に進み、受け取ると次の依頼に入れ替わる（保存するのは種類と数字だけ）。
+   実績は達成すると称号がもらえる。通信では ACH の番号だけを送るので、途中に足さず最後に足すこと
+============================================================================ */
+const Quest = {
+  // 種類: [対象の出来事, 数の範囲, ごほうびの重さ, 説明, 出してよい条件]
+  KIND: {
+    area:   ['catch', [2, 4], 1.0, (q, n) => `「${STAGES[q.a].name}」で${n}匹つかまえる`],
+    type:   ['catch', [2, 3], 1.2, (q, n) => `${TYPES[q.t].name}タイプを${n}匹つかまえる`],
+    beat:   ['beat',  [6, 12], 0.8, (q, n) => `モンスターを${n}匹たおす`],
+    beatA:  ['beat',  [4, 8], 0.9, (q, n) => `「${STAGES[q.a].name}」で${n}匹たおす`],
+    beatT:  ['beat',  [3, 6], 1.1, (q, n) => `${TYPES[q.t].name}タイプを${n}匹たおす`],
+    boss:   ['boss',  [1, 2], 1.5, (q, n) => `ジムリーダーに${n}回勝つ（再戦でもOK）`],
+    evolve: ['evolve', [1, 1], 1.4, () => 'モンスターを1匹進化させる'],
+    fuse:   ['fuse',  [1, 1], 1.3, () => '合体ラボで1回合体する', S => S.unlocked >= 1 && S.party.length + S.box.length >= 8],
+    tower:  ['tower', [2, 3], 1.8, (q, n) => `バトルタワーで${n}回勝つ`, S => S.badges.every(Boolean)]
+  },
+  PRIZE: [[1, 21, 41, 37, 28], [2, 22, 42, 33, 104, 101, 102], [3, 23, 26, 34, 56, 57, 60, 61], [24, 27, 35, 58, 61, 106, 107], [25, 36, 74, 19, 109, 108]],
+
+  // [称号, 説明, 目標, いまの数, ごほうび(道具番号 or 0, 個数, お金)]
+  ACH: [
+    ['かけだし',         '図鑑で10種つかまえる',   10,  q => q.dex, [2, 10, 3000]],
+    ['モンスター好き',   '図鑑で50種つかまえる',   50,  q => q.dex, [3, 15, 15000]],
+    ['ものしり博士',     '図鑑で100種つかまえる',  100, q => q.dex, [184, 1, 40000]],
+    ['図鑑マスター',     '図鑑で200種つかまえる',  200, q => q.dex, [181, 1, 100000]],
+    ['エーテルの伝説',   '図鑑を全305種そろえる',  305, q => q.dex, [20, 3, 500000]],
+    ['ジムチャレンジャー', 'バッジを1個手に入れる', 1,  q => q.badge, [22, 5, 2000]],
+    ['ジムのつわもの',   'バッジを5個手に入れる',  5,   q => q.badge, [26, 5, 20000]],
+    ['チャンピオン',     'バッジを10個手に入れる', 10,  q => q.badge, [20, 1, 100000]],
+    ['バトル好き',       '50匹たおす',             50,  q => q.n.beat, [23, 5, 5000]],
+    ['百戦れんま',       '300匹たおす',            300, q => q.n.beat, [147, 1, 30000]],
+    ['むてきのたましい', '1000匹たおす',           1000, q => q.n.beat, [149, 1, 100000]],
+    ['進化みとどけ人',   '10回進化させる',         10,  q => q.n.evolve, [110, 2, 10000]],
+    ['進化けんきゅう家', '50回進化させる',         50,  q => q.n.evolve, [116, 1, 50000]],
+    ['合体はじめ',       '1回合体する',            1,   q => q.n.fuse, [3, 5, 3000]],
+    ['合体はかせ',       '20回合体する',           20,  q => q.n.fuse, [116, 1, 50000]],
+    ['きらきら',         '色違いを1匹仲間にする',  1,   q => q.shiny, [14, 5, 10000]],
+    ['きらめきコレクター', '色違いを10匹仲間にする', 10, q => q.shiny, [181, 1, 80000]],
+    ['伝説を見た人',     '伝説を1種つかまえる',    1,   q => q.legend, [19, 3, 30000]],
+    ['伝説をすべる者',   '伝説を10種つかまえる',   10,  q => q.legend, [20, 2, 200000]],
+    ['旅人',             '10エリアすべてに行く',   10,  q => q.visit, [27, 5, 30000]],
+    ['お宝ハンター',     'フィールドの落とし物を20個拾う', 20, q => q.found, [188, 1, 20000]],
+    ['タワーのぼり',     'バトルタワーで3連勝',    3,   q => q.best, [153, 1, 20000]],
+    ['タワーの王者',     'バトルタワーで10連勝',   10,  q => q.best, [152, 1, 100000]],
+    ['交換なかま',       '友達と1回交換する',      1,   q => q.n.trade, [7, 10, 5000]],
+    ['好敵手',           '友達とのバトルで1回勝つ', 1,  q => q.n.pvpwin, [23, 5, 5000]],
+    ['対戦名人',         '友達とのバトルで10回勝つ', 10, q => q.n.pvpwin, [150, 1, 50000]],
+    ['たよれる人',       '依頼を10回こなす',       10,  q => q.n.done, [183, 1, 10000]],
+    ['依頼の達人',       '依頼を50回こなす',       50,  q => q.n.done, [185, 1, 50000]],
+    ['育ての親',         'レベル100まで育てる',    100, q => q.lv, [155, 1, 100000]]
+  ],
+  tab: 'q', told: null, news: [],
+
+  repair(S) {
+    const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k), o = S.quest && typeof S.quest === 'object' ? S.quest : {}, n = {};
+    ['beat', 'evolve', 'fuse', 'trade', 'pvpwin', 'done', 'shiny', 'lv'].forEach(k => { n[k] = int(o.n && o.n[k], 0, 1e7, 0); });
+    const list = (Array.isArray(o.list) ? o.list : []).filter(q => q && has(this.KIND, q.k)).slice(0, 3).map(q => ({ k: q.k, a: int(q.a, 0, 9), t: has(TYPES, q.t) ? q.t : 'normal', goal: int(q.goal, 1, 99, 1), c: int(q.c, 0, 99, 0), g: int(q.g, 0, 1e6, 0), i: ITEM_DB[q.i] ? int(q.i, 1, 999) : 21, m: int(q.m, 1, 9, 1) }));
+    const got = [...new Set((Array.isArray(o.got) ? o.got : []).map(v => int(v, 1, this.ACH.length, 0)).filter(Boolean))], title = int(o.title, 0, this.ACH.length, 0);
+    S.quest = { n, list, got, title: got.includes(title) ? title : 0 };
+    return S.quest;
+  },
+  data() { const S = Game.state, Q = S.quest || this.repair(S); while (Q.list.length < 3) Q.list.push(this.make(Q.list)); return Q; },
+
+  make(have) {
+    const S = Game.state, u = Math.max(0, Math.min(9, S.unlocked || 0)), R = n => Math.floor(Math.random() * n), pick = a => a[R(a.length)];
+    const used = have.map(q => q.k), k = pick(Object.keys(this.KIND).filter(x => !used.includes(x) && (!this.KIND[x][4] || this.KIND[x][4](S)))), K = this.KIND[k];
+    // 今行ける所と、そこに出るタイプだけから選ぶ
+    const a = R(3) ? Math.max(0, u - R(3)) : R(u + 1), types = STAGES.slice(0, u + 1).flatMap(s => s.pool).flatMap(id => MONSTER_DB[id].types), t = pick(types);
+    const goal = K[1][0] + R(K[1][1] - K[1][0] + 1), w = K[2], rank = Math.min(4, Math.floor(u / 2.5) + (w > 1.25 ? 1 : 0));
+    return { k, a, t, goal, c: 0, g: Math.round((800 + u * 900) * w / 100) * 100, i: pick(this.PRIZE[rank]), m: 1 + R(3) };
+  },
+
+  // できごとを数える。mon は対象のモンスター
+  hit(ev, mon) {
+    const S = Game.state; if (!S || !S.started) return; const Q = this.data(), sp = mon && MONSTER_DB[mon.speciesId];
+    if (ev in Q.n) Q.n[ev]++;
+    if (ev === 'catch' && mon.isShiny) Q.n.shiny++;
+    Q.list.forEach(q => {
+      if (this.KIND[q.k][0] !== ev || q.c >= q.goal) return;
+      if (['area', 'beatA'].includes(q.k) && S.stageIdx !== q.a) return;
+      if (['type', 'beatT'].includes(q.k) && !(sp && sp.types.includes(q.t))) return;
+      if (++q.c >= q.goal) this.news.push('📜 依頼達成！ メニューの「依頼と実績」でごほうびを受け取れます');
+    });
+    this.badge();
+  },
+
+  // 実績の判定に使う数。前からのセーブでも、分かるものは今のデータから数える
+  stats() {
+    const S = Game.state, Q = this.data(), all = [...S.party, ...S.box], C = Object.keys(S.pokedex).filter(id => MONSTER_DB[id] && S.pokedex[id].caught).map(Number);
+    Q.n.shiny = Math.max(Q.n.shiny, all.filter(m => m.isShiny).length); Q.n.lv = Math.max(Q.n.lv, ...all.map(m => m.level));
+    return { n: Q.n, dex: C.length, legend: C.filter(isLegendId).length, badge: S.badges.filter(Boolean).length, shiny: Q.n.shiny, lv: Q.n.lv, visit: new Set(S.visited || []).size, found: Object.keys(S.found || {}).length, best: (S.tower || {}).best || 0 };
+  },
+  reached(st = this.stats()) { return this.ACH.map((a, i) => i + 1).filter(i => this.ACH[i - 1][3](st) >= this.ACH[i - 1][2]); },
+  ready() { const Q = this.data(); return Q.list.filter(q => q.c >= q.goal).length + this.reached().filter(i => !Q.got.includes(i)).length; },
+  badge() { const b = document.getElementById('quest-badge'); if (!b) return; const n = this.ready(); b.textContent = n; b.classList.toggle('hidden', !n); },
+  // HUDを描き直すたびに、新しく達成した実績があれば知らせる
+  check() {
+    if (!Game.state.started) return;
+    const now = this.reached();
+    if (this.toldFor !== Game.state) { this.toldFor = Game.state; const n = now.filter(i => !this.data().got.includes(i)).length; this.told = new Set(now); if (n) this.news.push(`🎖️ 受け取れる実績が${n}個あります（メニューの「依頼と実績」）`); }
+    now.forEach(i => { if (!this.told.has(i)) { this.told.add(i); this.news.push(`🎖️ 実績「${this.ACH[i - 1][1]}」達成！ 称号「${this.ACH[i - 1][0]}」を受け取れます`); } });
+    this.badge();
+  },
+  // バトル中は見えないので、フィールドに戻ってから1つずつ出す
+  flush() { if (this.news.length && Game.mode === 'overworld' && document.getElementById('toast-banner').classList.contains('hidden') && document.getElementById('ui-modal').classList.contains('hidden')) { SFX.catchSuccess(); Game.toast(this.news.shift()); } },
+
+  titleOf(no) { const a = this.ACH[no - 1]; return a ? a[0] : ''; },
+  titleNo() { return Game.state.quest ? Game.state.quest.title : 0; },
+  give(id, n, money) { const S = Game.state; if (id) S.bag[id] = Math.min(999, (S.bag[id] || 0) + n); S.money += money; },
+  prize(id, n, money) { return `${money ? `💰${money.toLocaleString()}G` : ''}${id ? `　🎁${ITEM_DB[id].name}×${n}` : ''}`; },
+
+  claim(i) {
+    const Q = this.data(), q = Q.list[i]; if (!q || q.c < q.goal) return;
+    this.give(q.i, q.m, q.g); Q.n.done++;
+    Q.list.splice(i, 1); Q.list.splice(i, 0, this.make(Q.list));
+    this.after(`🎁 ${this.prize(q.i, q.m, q.g)} を受け取りました！`);
+  },
+  claimAch(i) {
+    const Q = this.data(), a = this.ACH[i - 1]; if (!a || Q.got.includes(i) || !this.reached().includes(i)) return;
+    Q.got.push(i); this.give(...a[4]); if (!Q.title) Q.title = i;
+    this.after(`🎖️ 称号「${a[0]}」と ${this.prize(...a[4])} を受け取りました！`);
+  },
+  after(msg) { SFX.levelUp(); Game.updateHUD(); Game.autoSave(); this.redraw(); Game.toast(msg); },
+  redraw() { const b = document.getElementById('modal-body'), y = b.scrollTop; this.open(); b.scrollTop = y; },
+  change(i, btn) {
+    const Q = this.data(), q = Q.list[i]; if (!q || q.c >= q.goal) return;
+    if (q.c && !btn.dataset.ok) { btn.dataset.ok = 1; btn.textContent = '進み具合が消えます。もう一度押す'; return; }
+    Q.list.splice(i, 1); Q.list.splice(i, 0, this.make([...Q.list, q])); SFX.tap(); Game.autoSave(); this.redraw();
+  },
+  setTitle(i) { const Q = this.data(); if (i && !Q.got.includes(i)) return; Q.title = Q.title === i ? 0 : i; SFX.tap(); Game.autoSave(); this.redraw(); },
+
+  open(tab) {
+    if (tab) this.tab = tab;
+    const Q = this.data(), st = this.stats(), done = this.reached(st);
+    const bar = (c, g) => `<div class="h-2.5 bg-slate-950 rounded-full overflow-hidden mt-2"><div class="h-full ${c >= g ? 'bg-amber-400' : 'bg-emerald-400'}" style="width:${Math.min(100, c / g * 100)}%"></div></div>`;
+    const tabBtn = (k, t, n) => `<button type="button" onclick="Quest.open('${k}')" class="py-2.5 rounded-xl font-black text-sm ${this.tab === k ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${t}${n ? ` <span class="px-1.5 rounded-full bg-rose-600 text-white text-[11px]">${n}</span>` : ''}</button>`;
+    const quests = Q.list.map((q, i) => { const ok = q.c >= q.goal; return `<div class="bg-slate-900 rounded-2xl p-3 border-2 ${ok ? 'border-amber-300' : 'border-slate-700'}">
+      <div class="flex justify-between gap-2"><span class="font-black text-sm text-white">${this.KIND[q.k][3](q, q.goal)}</span><span class="font-black text-sm text-amber-300 whitespace-nowrap">${q.c} / ${q.goal}</span></div>${bar(q.c, q.goal)}
+      <div class="text-xs font-bold text-emerald-300 mt-2">${this.prize(q.i, q.m, q.g)}</div>
+      ${ok ? `<button type="button" onclick="Quest.claim(${i})" class="big-btn w-full mt-2 py-3 rounded-xl bg-amber-400 font-black text-sm text-slate-950">ごほうびを受け取る</button>` : `<button type="button" onclick="Quest.change(${i}, this)" class="w-full mt-2 py-2 rounded-xl bg-slate-700 font-bold text-xs text-slate-200">別の依頼に変える</button>`}</div>`; }).join('');
+    // 受け取れるもの → まだのもの → 受け取り済み の順に並べる
+    const rank = i => done.includes(i) ? Q.got.includes(i) ? 2 : 0 : Q.got.includes(i) ? 2 : 1;
+    const ach = this.ACH.map((a, i) => i + 1).sort((x, y) => rank(x) - rank(y) || x - y).map(i => { const a = this.ACH[i - 1], r = rank(i), c = Math.min(a[2], a[3](st)), on = Q.title === i; return `<div class="bg-slate-900 rounded-2xl p-3 border-2 ${r === 0 ? 'border-amber-300' : on ? 'border-lime-400' : 'border-slate-700'}">
+      <div class="flex justify-between gap-2"><span class="font-black text-sm ${r === 2 ? 'text-amber-300' : 'text-white'}">🎖️ ${a[0]}</span><span class="font-black text-xs text-slate-300 whitespace-nowrap">${r === 2 ? '受け取り済み' : `${c} / ${a[2]}`}</span></div>
+      <div class="text-xs text-slate-300 mt-0.5">${a[1]}</div>${r === 1 ? bar(c, a[2]) : ''}${r < 2 ? `<div class="text-xs font-bold text-emerald-300 mt-2">${this.prize(...a[4])}</div>` : ''}
+      ${r === 0 ? `<button type="button" onclick="Quest.claimAch(${i})" class="big-btn w-full mt-2 py-3 rounded-xl bg-amber-400 font-black text-sm text-slate-950">称号とごほうびを受け取る</button>` : r === 2 ? `<button type="button" onclick="Quest.setTitle(${i})" class="w-full mt-2 py-2 rounded-xl ${on ? 'bg-lime-400 text-slate-950' : 'bg-slate-700 text-white'} font-black text-xs">${on ? 'つけています（押すと外す）' : 'この称号をつける'}</button>` : ''}</div>`; }).join('');
+    UI.openModal('📜 依頼と実績', `<div class="space-y-3"><div class="grid grid-cols-2 gap-2">${tabBtn('q', '📜 依頼', Q.list.filter(q => q.c >= q.goal).length)}${tabBtn('a', '🎖️ 実績と称号', done.filter(i => !Q.got.includes(i)).length)}</div>
+      ${this.tab === 'q' ? `<p class="text-xs text-slate-300">3つの依頼が同時に進みます。受け取ると、次の依頼が届きます。（これまで ${Q.n.done}回達成）</p>${quests}` : `<p class="text-xs text-slate-300">いまの称号：<b class="text-amber-300">${this.titleOf(Q.title) || 'なし'}</b>　つけた称号は、ほかの人から名前の上に見えます。</p><div class="grid grid-cols-1 sm:grid-cols-2 gap-2">${ach}</div>`}</div>`);
+  }
+};
+setInterval(() => { try { Quest.flush(); } catch (e) { console.warn(e); } }, 1200);
 
 /* ---------- 伝説の祭壇：そのエリアのバッジを取ると、伝説のモンスターに挑める ---------- */
 const Altar = {
@@ -5486,6 +5653,11 @@ const UI = {
     const bagKinds = Object.values(Game.state.bag).filter(v => v > 0).length;
     this.openModal('📱 メインメニュー', `
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <button type="button" onclick="Quest.open()" class="big-btn p-4 rounded-2xl bg-orange-900/80 border-2 border-orange-400 flex flex-col items-center gap-1">
+          <span class="text-3xl">📜</span>
+          <span class="font-black text-base text-white">依頼と実績${Quest.ready() ? ` <span class="px-1.5 rounded-full bg-rose-600 text-[11px]">${Quest.ready()}</span>` : ''}</span>
+          <span class="text-xs text-orange-300">${Quest.ready() ? 'ごほうびを受け取れます' : 'ごほうびと称号を集める'}</span>
+        </button>
         <button type="button" onclick="UI.openParty(false)" class="big-btn p-4 rounded-2xl bg-emerald-900/80 border-2 border-emerald-400 flex flex-col items-center gap-1">
           <span class="text-3xl">👾</span>
           <span class="font-black text-base text-white">手持ちモンスター</span>
@@ -5581,7 +5753,7 @@ const UI = {
           ${inBattle ? '' : `<span class="drag-handle shrink-0 self-stretch flex flex-col items-center justify-center px-2 text-slate-300" style="touch-action:none"><b class="text-amber-300 text-xs">${idx + 1}</b><span class="text-2xl leading-none">≡</span></span>`}
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2">
-              <span class="font-black text-base text-white">${sp.name}${mon.isShiny ? '✨' : ''}</span>
+              <span class="font-black text-base text-white">${nameOf(mon)}${mon.isShiny ? '✨' : ''}</span>
               <span class="text-xs font-black text-amber-300">Lv.${mon.level}</span>
               ${idx === 0 ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black">先頭・追従中</span>' : ''}
             </div>
@@ -5632,7 +5804,7 @@ const UI = {
     const F = { all: ['すべて', () => true], phys: ['👊物理', m => m.cat === 'phys'], spec: ['✨特殊', m => m.cat === 'spec'], stat: ['🔷変化', m => m.cat === 'stat' || m.cat === 'heal'] };
     const tag = m => `<span class="text-[10px] px-1.5 py-0.5 rounded font-black ${TYPES[m.type].badge}">${TYPES[m.type].name}</span>`;
     const icon = m => ({ phys: '👊', spec: '✨', stat: '🔷', heal: '💚' })[m.cat];
-    this.openModal(`📘 ${sp.name} の技を入れ替える`, `
+    this.openModal(`📘 ${nameOf(mon)} の技を入れ替える`, `
       <div class="space-y-3">
         <div class="text-xs font-bold text-slate-300">①入れ替える枠を選ぶ → ②下の技を押す（1回 ${cost}G ／ 所持 ${Game.state.money.toLocaleString()}G）。強い技は必要レベルがあります。</div>
         <div class="grid grid-cols-2 gap-2">${[0, 1, 2, 3].map(i => { const m = mon.moves[i] && MOVES[mon.moves[i].id]; return `<button type="button" onclick="UI.openMoves(${idx}, ${i}, '${filter}')" class="text-left rounded-xl p-2 border-2 ${slot === i ? 'border-amber-300 bg-amber-950/50' : 'border-slate-700 bg-slate-900'}"><div class="font-black text-xs text-white">${m ? m.name : '（空き）'}</div><div class="mt-1 text-[10px] text-slate-300">${m ? tag(m) + ' ' + icon(m) + (m.power > 1 ? m.power : '') : '技を追加'}</div></button>`; }).join('')}</div>
@@ -5648,7 +5820,7 @@ const UI = {
     mon.moves[Math.min(slot, mon.moves.length)] = { id, pp: m.pp, maxPp: m.pp };
     SFX.levelUp(); Game.updateHUD(); Game.autoSave();
     this.openMoves(idx, slot, filter);
-    Game.toast(`✨ ${MONSTER_DB[mon.speciesId].name} は「${m.name}」を覚えた！`);
+    Game.toast(`✨ ${nameOf(mon)} は「${m.name}」を覚えた！`);
   },
 
   openSound() {
@@ -5662,6 +5834,14 @@ const UI = {
     Overworld.rebuildFollower();
     Game.autoSave();
     this.openParty(false);
+  },
+
+  setNick(source, idx) {
+    const m = Game.state[source === 'party' ? 'party' : 'box'][idx], el = document.getElementById('nick-input'); if (!m || !el) return;
+    const v = clean(el.value, 8).trim(), had = m.nick;
+    if (v && v !== MONSTER_DB[m.speciesId].name) m.nick = v; else delete m.nick;
+    el.blur(); Game.autoSave(); this.openMonsterDetail(idx, source);
+    Game.toast(m.nick ? `✏️ 「${m.nick}」と名付けました` : had ? '✏️ 元の名前に戻しました' : '名前を入れてください');
   },
 
   openMonsterDetail(idx, source = 'party') {
@@ -5688,11 +5868,12 @@ const UI = {
       `;
     }).join('');
 
-    this.openModal(`${sp.id >= FUSE_ID ? '合体' : 'No.' + String(sp.id).padStart(3,'0')} ${sp.name} 詳細`, `
+    this.openModal(`${sp.id >= FUSE_ID ? '合体' : 'No.' + String(sp.id).padStart(3,'0')} ${sp.name}${mon.nick ? `「${mon.nick}」` : ''} 詳細`, `
       <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div class="bg-slate-900 rounded-2xl p-3 border border-slate-700 flex flex-col items-center">
           <canvas id="detail-3d-canvas" class="w-full h-52 rounded-xl bg-slate-950 cursor-grab"></canvas>
           <span class="text-[11px] text-slate-400 mt-1">ドラッグで3Dモデルを360°回転</span>
+          <div class="w-full flex gap-2 mt-2"><input id="nick-input" maxlength="8" autocomplete="off" enterkeyhint="done" value="${mon.nick || ''}" placeholder="ニックネーム（8文字まで）" onkeydown="if(event.key==='Enter'&&!event.isComposing)UI.setNick('${source}', ${idx})" class="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-600 px-3 py-2 text-sm font-bold text-white"><button type="button" onclick="UI.setNick('${source}', ${idx})" class="big-btn px-3 rounded-xl bg-emerald-600 font-black text-xs text-white whitespace-nowrap">つける</button></div>
           <div class="w-full mt-2 space-y-1 text-xs">
             <div class="flex justify-between"><span class="text-slate-400">性格補正:</span><span class="font-black text-amber-300">${nat.name}</span></div>
             <div class="flex justify-between"><span class="text-slate-400">特性:</span><span class="font-black text-sky-300">${ab.name}</span></div>
@@ -6085,7 +6266,7 @@ const UI = {
       return `
         <button type="button" onclick="UI.applyItemToParty(${itemId}, ${idx})" class="big-btn w-full text-left bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-2xl p-3 flex items-center justify-between">
           <div>
-            <div class="font-black text-sm text-white">${sp.name} Lv.${mon.level}</div>
+            <div class="font-black text-sm text-white">${nameOf(mon)} Lv.${mon.level}</div>
             <div class="text-xs text-slate-400">HP ${mon.hp}/${mon.maxHp} ｜ 性格:${NATURES[mon.nature].name}</div>
           </div>
           <span class="px-3 py-1.5 rounded-xl bg-emerald-600 font-black text-xs text-white">選択</span>
@@ -6106,11 +6287,11 @@ const UI = {
         await this.showLearned(mon, mId);
       } else {
         const i = await this.askForget(mon, mId);
-        if (i < 0) { await say(`${sp.name} は「${MOVES[mId].name}」を覚えずに終わった。`); continue; }
-        await say(`${sp.name} は「${MOVES[mon.moves[i].id].name}」を忘れて…`);
+        if (i < 0) { await say(`${nameOf(mon)} は「${MOVES[mId].name}」を覚えずに終わった。`); continue; }
+        await say(`${nameOf(mon)} は「${MOVES[mon.moves[i].id].name}」を忘れて…`);
         mon.moves[i] = slot;
       }
-      await say(`✨ ${sp.name} は新しく「${MOVES[mId].name}」を覚えた！`);
+      await say(`✨ ${nameOf(mon)} は新しく「${MOVES[mId].name}」を覚えた！`);
     }
   },
 
@@ -6135,7 +6316,7 @@ const UI = {
   // 閉じるまで待つ（closeModal が pickForget を呼ぶ）
   showLearned(mon, id) {
     return new Promise(resolve => {
-      this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は新しい技を覚えた！`, `<div class="space-y-3">${moveCard(id)}<button type="button" onclick="UI.pickForget(-1)" class="big-btn w-full py-3.5 rounded-2xl bg-amber-400 font-black text-slate-950">OK</button></div>`);
+      this.openModal(`✨ ${nameOf(mon)} は新しい技を覚えた！`, `<div class="space-y-3">${moveCard(id)}<button type="button" onclick="UI.pickForget(-1)" class="big-btn w-full py-3.5 rounded-2xl bg-amber-400 font-black text-slate-950">OK</button></div>`);
       this._forget = resolve;
       this.showBack(false);
       this.guard();
@@ -6150,7 +6331,7 @@ const UI = {
           <div class="text-[11px] font-bold text-sky-300 mt-0.5">${moveStats(m)}</div><div class="text-xs text-slate-200 mt-1">${moveDesc(m)}</div></div>
           <span class="shrink-0 ml-2 px-3 py-1.5 rounded-xl font-black text-xs ${i < 0 ? 'bg-slate-600 text-white' : 'bg-rose-600 text-white'}">${i < 0 ? 'おぼえない' : 'わすれる'}</span>
         </button>`; };
-      const list = () => { this.openModal(`✨ ${MONSTER_DB[mon.speciesId].name} は「${MOVES[newId].name}」を覚えたい！`, `
+      const list = () => { this.openModal(`✨ ${nameOf(mon)} は「${MOVES[newId].name}」を覚えたい！`, `
         <div class="space-y-2">
           <p class="text-sm font-bold text-amber-200">技が4つあります。代わりに忘れる技を選んでください。</p>
           <p class="text-xs font-bold text-sky-300">新しい技</p>
@@ -6349,6 +6530,7 @@ const UI = {
   moveMonster(from, to) {
     const S = Game.state, [a, is] = from.split(':'), [b, js] = to.split(':'), A = S[a], B = S[b], i = +is;
     if (!A || !B || !A[i]) return;
+    if (a === 'box' && b === 'box' && (this.boxView.sort || this.boxView.type || this.boxView.q.trim())) return Game.toast('並べ替えは、検索と並び順を「リセット」してからできます');
     if (a === b) {
       const j = js === 'new' ? A.length - 1 : Math.min(+js, A.length - 1); if (i === j) return;
       A.splice(j, 0, A.splice(i, 1)[0]);
@@ -6373,12 +6555,13 @@ const UI = {
       const sp = MONSTER_DB[m.speciesId], hp = Math.round(m.hp / m.maxHp * 100);
       return `<div data-drag="${list}:${i}" data-drop="${list}:${i}" onclick="UI.openBoxMon('${list}', ${i})" class="rounded-xl p-1.5 bg-slate-800 border-2 ${list === 'party' && i === 0 ? 'border-amber-400' : 'border-slate-600'} cursor-pointer min-w-0">
         <div class="flex items-center justify-between"><span class="text-[10px] font-black text-amber-300">Lv.${m.level}</span><span class="drag-handle px-1.5 text-base leading-none text-slate-300" style="touch-action:none">≡</span></div>
-        <div class="font-black text-[11px] text-white truncate">${sp.name}${m.isShiny ? '✨' : ''}</div>
+        <div class="font-black text-[11px] text-white truncate">${m.fav ? '⭐' : ''}${nameOf(m)}${m.isShiny ? '✨' : ''}</div>
         <div class="flex gap-0.5 mt-0.5">${sp.types.map(t => `<span class="text-[8px] px-1 rounded font-black truncate ${TYPES[t].badge}">${TYPES[t].name}</span>`).join('')}</div>
         <div class="h-1 bg-slate-950 rounded-full mt-1 overflow-hidden"><div class="h-full bg-emerald-400" style="width:${hp}%"></div></div></div>`;
     };
     const empty = (to, label) => `<div data-drop="${to}" class="rounded-xl border-2 border-dashed border-slate-600 flex items-center justify-center text-center text-[10px] text-slate-500 min-h-[72px]">${label}</div>`;
     const S = Game.state;
+    const select = (k, o) => `<select onchange="UI.boxView.${k} = this.value; UI.fillBox()" class="min-w-0 rounded-xl bg-slate-950 border border-slate-600 px-2 py-2 text-xs font-bold text-white">${o.map(([v, t]) => `<option value="${v}" ${this.boxView[k] === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
     this.openModal('💻 PCボックス管理（手持ち⇔ボックス転送）', `
       <p class="text-[11px] text-slate-300 mb-2">≡ をつかむか長押しして、置きたい場所へ。モンスターの上に置くと入れ替えます。タップで詳細。</p>
       <div class="bg-slate-900 p-2 rounded-2xl border border-amber-500/60 mb-3" style="position:sticky;top:-12px;z-index:5">
@@ -6386,18 +6569,50 @@ const UI = {
         <div class="grid grid-cols-3 gap-1.5">${S.party.map((m, i) => tile(m, i, 'party')).join('')}${Array.from({ length: 6 - S.party.length }, () => empty('party:new', 'ここに<br>置くと手持ちへ')).join('')}</div>
       </div>
       <div data-drop="box:new" class="bg-slate-900 p-2 rounded-2xl border border-sky-500/60">
-        <div class="font-black text-xs text-sky-300 mb-1.5">PC預かりボックス (${S.box.length}匹)</div>
-        <div class="grid grid-cols-3 sm:grid-cols-5 gap-1.5">${S.box.map((m, i) => tile(m, i, 'box')).join('')}${empty('box:new', 'ここに<br>置くと預ける')}</div>
+        <div class="font-black text-xs text-sky-300 mb-1.5">PC預かりボックス (<span id="box-count">${S.box.length}</span>匹)</div>
+        <div class="flex gap-1.5 mb-1.5"><input id="box-q" maxlength="12" autocomplete="off" placeholder="🔍 名前でさがす" value="${this.boxView.q}" oninput="UI.boxView.q = clean(this.value, 12); UI.fillBox()" class="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-600 px-3 py-2 text-sm font-bold text-white"><button type="button" onclick="UI.resetBox()" class="px-3 rounded-xl bg-slate-700 font-black text-xs text-white whitespace-nowrap">リセット</button></div>
+        <div class="grid grid-cols-2 gap-1.5 mb-1.5">${select('type', [['', 'すべてのタイプ'], ['fav', '⭐ お気に入り'], ['shiny', '✨ 色違い'], ...TYPE_KEYS.map(t => [t, TYPES[t].name])])}${select('sort', [['', '自分の並び順'], ['lv', 'レベルが高い順'], ['no', '図鑑番号順'], ['name', '名前順'], ['iv', '個体値が高い順']])}</div>
+        <button type="button" id="box-apply" onclick="UI.applyBoxSort()" class="hidden w-full mb-1.5 py-2 rounded-xl bg-sky-700 font-black text-xs text-white">この順番でボックスを整理する</button>
+        <div id="box-grid" class="grid grid-cols-3 sm:grid-cols-5 gap-1.5"></div>
       </div>
     `);
+    this.boxTile = i => tile(S.box[i], i, 'box'); this.boxEmpty = empty('box:new', 'ここに<br>置くと預ける');
+    this.fillBox();
     this.initDrag();
   },
+
+  // ボックスの検索と並び順。見え方だけを変え、番号は本当の位置のまま使う
+  boxView: { q: '', type: '', sort: '' },
+  boxList() {
+    const V = this.boxView, B = Game.state.box, kata = t => t.toLowerCase().replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 96)), q = kata(V.q.trim());
+    const iv = m => Object.values(m.ivs).reduce((a, b) => a + b, 0), key = { lv: m => -m.level, no: m => m.speciesId, iv: m => -iv(m) }[V.sort];
+    const L = B.map((m, i) => i).filter(i => {
+      const m = B[i], sp = MONSTER_DB[m.speciesId];
+      return (!q || kata(nameOf(m)).includes(q) || kata(sp.name).includes(q)) && (!V.type || (V.type === 'fav' ? m.fav : V.type === 'shiny' ? m.isShiny : sp.types.includes(V.type)));
+    });
+    if (V.sort === 'name') L.sort((a, b) => nameOf(B[a]).localeCompare(nameOf(B[b]), 'ja') || a - b); else if (key) L.sort((a, b) => key(B[a]) - key(B[b]) || a - b);
+    return L;
+  },
+  fillBox() {
+    const g = document.getElementById('box-grid'); if (!g) return;
+    const L = this.boxList(), n = Game.state.box.length, V = this.boxView;
+    g.innerHTML = L.map(this.boxTile).join('') + (n && !L.length ? '<p class="col-span-2 text-xs font-bold text-slate-300 self-center text-center">見つかりません</p>' : '') + this.boxEmpty;
+    document.getElementById('box-count').textContent = L.length < n ? `${L.length} / ${n}` : n;
+    document.getElementById('box-apply').classList.toggle('hidden', !V.sort || !!V.q.trim() || !!V.type || n < 2);
+  },
+  resetBox() { this.boxView = { q: '', type: '', sort: '' }; this.openBox(); },
+  applyBoxSort() {
+    const B = Game.state.box; Game.state.box = this.boxList().map(i => B[i]);
+    this.boxView.sort = ''; Tower.picks = []; Game.autoSave(); this.openBox(); Game.toast('💻 ボックスを整理しました');
+  },
+  toggleFav(list, i) { const m = Game.state[list][i]; if (!m) return; if (m.fav) delete m.fav; else m.fav = true; Game.autoSave(); this.openBoxMon(list, i); },
 
   openBoxMon(list, i) {
     const m = Game.state[list][i]; if (!m) return;
     const btn = (on, label, color) => `<button type="button" onclick="${on}" class="big-btn w-full py-3.5 rounded-2xl ${color} font-black text-white">${label}</button>`;
-    this.openModal(`${MONSTER_DB[m.speciesId].name} Lv.${m.level}`, `<div class="space-y-3">
-      ${btn(`UI.openMonsterDetail(${i}, '${list}')`, '3D詳細・個体値', 'bg-sky-600')}
+    this.openModal(`${nameOf(m)} Lv.${m.level}`, `<div class="space-y-3">
+      ${btn(`UI.openMonsterDetail(${i}, '${list}')`, '3D詳細・個体値・ニックネーム', 'bg-sky-600')}
+      ${btn(`UI.toggleFav('${list}', ${i})`, m.fav ? '⭐ お気に入りから外す' : '☆ お気に入りにする', 'bg-indigo-700')}
       ${list === 'party' ? (i > 0 ? btn(`UI.moveMonster('party:${i}', 'party:0'); UI.openBox()`, '先頭にする', 'bg-amber-600') : '') + (Game.state.party.length > 1 ? btn(`UI.toBox(${i})`, 'ボックスへ預ける', 'bg-slate-600') : '') : (Game.state.party.length < 6 ? btn(`UI.toParty(${i})`, '手持ちに加える', 'bg-emerald-600') : '<p class="text-xs text-slate-300 text-center">手持ちがいっぱいです。並びの画面で、手持ちの上へドラッグすると入れ替えられます。</p>')}
       ${btn('UI.openBox()', '戻る', 'bg-slate-700')}</div>`);
   },
@@ -6425,7 +6640,7 @@ const UI = {
       return `
         <div class="bg-slate-900 border border-slate-700 rounded-2xl p-3">
           <div class="flex justify-between items-center mb-2">
-            <span class="font-black text-sm text-white">${sp.name} Lv.${mon.level}</span>
+            <span class="font-black text-sm text-white">${nameOf(mon)} Lv.${mon.level}</span>
             <span class="text-xs font-black text-emerald-300">努力値合計: ${total} / 510</span>
           </div>
           <button type="button" onclick="UI.openMoves(${idx})" class="big-btn w-full mb-2 py-2 rounded-xl bg-indigo-600 font-black text-xs text-white">📘 技の入れ替え</button>
@@ -6506,7 +6721,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 9;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 10;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -6629,6 +6844,7 @@ const Pack = {
     const m = createMonsterInstance(id, level, { ivs: stat(r.ivs, 31), evs, nature: Object.prototype.hasOwnProperty.call(NATURES, r.nature) ? r.nature : 'hardy', ability: r.ability === sp.ability2 ? sp.ability2 : sp.ability, isShiny: !!r.isShiny, heldItem: ITEM_DB[r.heldItem] ? int(r.heldItem, 1, 999) : null });
     const moves = (Array.isArray(r.moves) ? r.moves : []).filter(v => v && Object.prototype.hasOwnProperty.call(MOVES, v.id)).slice(0, 4).map(v => ({ id: v.id, pp: MOVES[v.id].pp, maxPp: MOVES[v.id].pp }));
     if (moves.length) m.moves = moves;
+    const nick = clean(r.nick, 8).trim(); if (nick) m.nick = nick;
     m.exp = Math.max(Math.pow(level, 3), Math.min(Math.pow(level + 1, 3) - 1, +r.exp || 0));
     return { mon: m, def };
   }
@@ -6656,7 +6872,7 @@ const Multi = {
     const L = [...this.peers.values()].sort((a, b) => far(a) - far(b));
     const field = 'w-full rounded-xl bg-slate-900 border border-slate-600 p-3 text-white font-bold';
     const b = 'big-btn px-3 py-2 rounded-xl font-black text-xs';
-    const row = p => `<div class="bg-slate-900 rounded-2xl p-3 border ${Party.has(p.id) ? 'border-lime-400' : 'border-slate-700'} space-y-2"><div class="flex items-center justify-between gap-2"><div><div class="font-black text-sm text-white">${Party.has(p.id) ? (p.id === Party.leader ? '👑 ' : '🤝 ') : ''}${p.name}</div><div class="text-[11px] text-slate-400">${p.blocked ? 'ブロック中' : (p.busy ? '⚔️バトル中 ｜ ' : '') + '📍' + this.where(p)}</div></div>
+    const row = p => `<div class="bg-slate-900 rounded-2xl p-3 border ${Party.has(p.id) ? 'border-lime-400' : 'border-slate-700'} space-y-2"><div class="flex items-center justify-between gap-2"><div><div class="font-black text-sm text-white">${Party.has(p.id) ? (p.id === Party.leader ? '👑 ' : '🤝 ') : ''}${p.name}${Quest.titleOf(p.title) ? ` <span class="text-[11px] text-amber-300">🎖️${Quest.titleOf(p.title)}</span>` : ''}</div><div class="text-[11px] text-slate-400">${p.blocked ? 'ブロック中' : (p.busy ? '⚔️バトル中 ｜ ' : '') + '📍' + this.where(p)}</div></div>
       <button type="button" onclick="Multi.block('${p.id}')" class="${b} bg-slate-700 text-white">${p.blocked ? 'ブロック解除' : '🚫 ブロック'}</button></div>
       ${p.blocked ? '' : `<div class="flex flex-wrap gap-1.5">${Party.canInvite(p.id) ? `<button type="button" onclick="Multi.invite('${p.id}','party')" class="${b} bg-lime-400 text-slate-950">🤝 パーティー</button>` : ''}<button type="button" onclick="Multi.invite('${p.id}','trade')" class="${b} bg-amber-500 text-slate-950">🔁 交換</button><button type="button" onclick="Multi.invite('${p.id}','battle')" class="${b} bg-rose-600 text-white">⚔️ バトル</button></div>`}</div>`;
     const party = Party.in() ? `<div class="bg-lime-950 rounded-2xl p-3 border border-lime-400 flex items-center justify-between gap-2"><div class="text-xs font-bold text-white">パーティー（${Party.ids.length}/4）：${Party.ids.map(id => Party.nameOf(id)).join('、')}</div><button type="button" onclick="Party.leave()" class="${b} bg-slate-700 text-white whitespace-nowrap">抜ける</button></div>` : '';
@@ -6746,7 +6962,7 @@ const Multi = {
       if (key !== this.lastKey || this.tick % 8 < 2) {
         this.lastKey = key;
         const fused = lead.speciesId >= FUSE_ID && lead.speciesId < MEGA_ID;
-        Net.send({ t: 'pos', lk: this.tick % 8 < 2 ? Look.mine() : undefined, v: APP_VERSION, pk: this.tick % 8 < 2 ? Net.pub : undefined, n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
+        Net.send({ t: 'pos', lk: this.tick % 8 < 2 ? Look.mine() : undefined, v: APP_VERSION, tt: Quest.titleNo(), pk: this.tick % 8 < 2 ? Net.pub : undefined, n: this.name, x, z, a: +P.rotation.y.toFixed(2), st: Game.state.stageIdx, b: Game.mode !== 'overworld', s: lead.megaFrom || lead.speciesId, sh: !!lead.isShiny, d: fused && this.tick % 8 < 2 ? Pack.pack(lead).d : undefined });
       }
     }
     const now = Date.now();
@@ -6765,7 +6981,7 @@ const Multi = {
         Game.toast(`👋 ${p.name}さんが来ました`); if (this.showing()) setTimeout(() => this.showing() && this.open(), 50);
       }
       p.heard = Date.now(); p.tx = int(m.x * 100, -99999, 99999, 0) / 100; p.tz = int(m.z * 100, -99999, 99999, 0) / 100; p.a = Number.isFinite(+m.a) ? +m.a : 0;
-      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d; if (typeof m.lk === 'string') p.look = Look.text(Look.parse(m.lk.slice(0, 60))); if (m.pk) p.pk = m.pk;
+      p.stage = int(m.st, 0, STAGES.length - 1, 0); p.busy = !!m.b; p.species = int(m.s, 1, 99999, 1); p.shiny = !!m.sh; if (m.d) p.def = m.d; if (typeof m.lk === 'string') p.look = Look.text(Look.parse(m.lk.slice(0, 60))); if (m.pk) p.pk = m.pk; p.title = int(m.tt, 0, Quest.ACH.length, 0);
       if (+m.v > APP_VERSION) Update.check();
       return;
     }
@@ -6847,7 +7063,14 @@ const Multi = {
       if (p.g) p.g.visible = true; if (p.f) p.f.visible = true;
       if (p.g && p.worn !== (p.look || '')) { p.g.remove(p.body); disposeTree(p.body); p.body = StageArt.hero(p.look); p.g.add(p.body); p.worn = p.look || ''; }
       if (!p.g) {
-        p.g = new THREE.Group(); p.body = StageArt.hero(p.look); p.worn = p.look || ''; const tag = StageArt.sign(p.name, [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80][p.n % 4]); tag.scale.setScalar(0.95); tag.position.y = 2.7; tag.rotation.order = 'YXZ'; p.tag = tag; p.g.add(p.body, tag); Overworld.actors.add(p.g);
+        p.g = new THREE.Group(); p.body = StageArt.hero(p.look); p.worn = p.look || ''; p.g.add(p.body); p.tag = p.tagged = null; Overworld.actors.add(p.g);
+      }
+      // 名札と称号。称号が変わった時だけ作り直す
+      if (p.tagged !== (p.title || 0)) {
+        if (p.tag) { p.g.remove(p.tag); disposeTree(p.tag); }
+        const col = [0x38bdf8, 0xf472b6, 0xfacc15, 0x4ade80][p.n % 4], tag = StageArt.sign(p.name, col), tt = Quest.titleOf(p.title);
+        if (tt) { const t = StageArt.sign(tt, 0xfbbf24); t.scale.setScalar(0.72); t.position.y = 0.68; tag.add(t); }
+        tag.scale.setScalar(0.95); tag.position.y = 2.7; tag.rotation.order = 'YXZ'; p.tag = tag; p.tagged = p.title || 0; p.g.add(tag);
       }
       const k = p.species >= FUSE_ID && p.species < MEGA_ID ? p.species + ':' + (p.def && p.def.sp && p.def.sp.name) : p.species + (p.shiny ? 's' : '');
       if (k !== p.fk) {
@@ -7049,13 +7272,14 @@ const Trade = {
     const used = new Set([...S.party, ...S.box].map(m => m.speciesId));
     Object.keys(S.fused || {}).forEach(k => { if (!used.has(Number(k))) delete S.fused[k]; });
     Multi.trade = null; Tower.picks = [];
+    Quest.hit('trade');
     Game.autoSave(); Game.updateHUD(); try { Overworld.rebuildFollower(); } catch (e) {}
     SFX.levelUp(); UI.closeModal(); Game.toast('🔁 交換できました！');
   },
   render() {
     const T = Multi.trade, p = T && Multi.peers.get(T.id); if (!p) return;
     const body = document.getElementById('modal-body'), y = body.scrollTop;
-    const line = m => `${MONSTER_DB[m.speciesId].name}${m.isShiny ? '✨' : ''} Lv.${m.level}${m.heldItem ? `（持ち物: ${ITEM_DB[m.heldItem].name}）` : ''}`;
+    const line = m => `${nameOf(m)}${m.nick ? `（${MONSTER_DB[m.speciesId].name}）` : ''}${m.isShiny ? '✨' : ''} Lv.${m.level}${m.heldItem ? `（持ち物: ${ITEM_DB[m.heldItem].name}）` : ''}`;
     const items = o => Object.entries(o).map(([k, n]) => `${ITEM_DB[k].name}×${n}`).join('、');
     const offer = (m, it) => [m ? line(m) : '', items(it)].filter(Boolean).join('／') || 'まだ何も出していません';
     const same = a => a && a[0] === T.v && a[1] === T.their.v;
@@ -7066,7 +7290,7 @@ const Trade = {
         <div class="text-xs text-slate-400 mt-2">もらう</div><div class="font-bold text-emerald-300">${offer(T.their.mon, T.their.items)}</div></div>
       ${same(T.theirOk) ? '<p class="text-sm font-bold text-emerald-300 text-center">相手はOKしています</p>' : ''}
       <button type="button" onclick="Trade.ok()" ${same(T.myOk) ? 'disabled' : ''} class="big-btn w-full py-3.5 rounded-2xl bg-emerald-500 font-black text-slate-950">${same(T.myOk) ? '相手のOKを待っています…' : 'これで交換する'}</button>
-      <details ${T.tab !== 'item' ? 'open' : ''}><summary onclick="Multi.trade.tab='mon'" class="font-black text-sm text-white py-2">👾 モンスターを選ぶ</summary><div class="grid grid-cols-2 gap-2">${mons.map(m => `<button type="button" onclick="Trade.pick('${m.uid}')" class="text-left rounded-xl p-2 border-2 text-xs font-bold text-white ${T.uid === m.uid ? 'bg-amber-900 border-amber-300' : 'bg-slate-900 border-slate-700'}">${MONSTER_DB[m.speciesId].name}${m.isShiny ? '✨' : ''} Lv.${m.level}</button>`).join('')}</div></details>
+      <details ${T.tab !== 'item' ? 'open' : ''}><summary onclick="Multi.trade.tab='mon'" class="font-black text-sm text-white py-2">👾 モンスターを選ぶ</summary><div class="grid grid-cols-2 gap-2">${mons.map(m => `<button type="button" onclick="Trade.pick('${m.uid}')" class="text-left rounded-xl p-2 border-2 text-xs font-bold text-white ${T.uid === m.uid ? 'bg-amber-900 border-amber-300' : 'bg-slate-900 border-slate-700'}">${nameOf(m)}${m.isShiny ? '✨' : ''} Lv.${m.level}</button>`).join('')}</div></details>
       <details ${T.tab === 'item' ? 'open' : ''}><summary onclick="Multi.trade.tab='item'" class="font-black text-sm text-white py-2">🎒 道具を選ぶ</summary><div class="space-y-1.5">${bag.map(([k, n]) => `<div class="flex items-center justify-between bg-slate-900 rounded-xl p-2 text-xs font-bold text-white"><span>${ITEM_DB[k].name}（${n}）</span><span class="flex items-center gap-2"><button type="button" onclick="Trade.item(${int(k, 1, 999)},-1)" class="w-9 py-1.5 rounded-lg bg-slate-700">－</button><b class="w-6 text-center">${T.items[k] || 0}</b><button type="button" onclick="Trade.item(${int(k, 1, 999)},1)" class="w-9 py-1.5 rounded-lg bg-slate-700">＋</button></span></div>`).join('')}</div></details>
     </div>`);
     body.scrollTop = y;
@@ -7162,7 +7386,7 @@ Object.assign(Battle, {
     this.updateBattleHUD();
     P.turn = s.turn; P.need = s.need;
     let log = clean(s.log, 120).replace(/味方|相手|こちら/g, w => w === '相手' ? 'こちら' : '相手');
-    if (s.need === 'act') { if (P.sent === s.turn) log = '相手の行動を待っています…'; else log = `${this.sp('p').name} はどうする？`; this.renderMoveButtons(); }
+    if (s.need === 'act') { if (P.sent === s.turn) log = '相手の行動を待っています…'; else log = `${nameOf(this.mon('p'))} はどうする？`; this.renderMoveButtons(); }
     this.setLog(log);
     if (s.need === 'switch' && P.asked !== s.ask) {
       P.asked = s.ask; this.renderMoveButtons();
@@ -7211,6 +7435,7 @@ Object.assign(Battle, {
   pvpEnd(won, why) {
     const P = this.pvp; if (!P) return;
     this.pvp = null;
+    if (won !== null) Quest.hit('pvp'); if (won) Quest.hit('pvpwin');
     if (P.host && !P.quit) Net.tell(P.id, { t: 'bt-end', won: won === null ? null : !won, why: won === null ? why : '' });
     clearTimeout(P.timer);
     UI._switchAsk = null; UI.closeModal();
@@ -7223,7 +7448,7 @@ Object.assign(Battle, {
 /* 元のバトル処理に、対戦の時の動きを差し込む */
 (function hookPvp() {
   const wrap = (obj, name, fn) => { const orig = obj[name]; obj[name] = function (...a) { return fn.call(this, orig.bind(this), ...a); }; };
-  wrap(Battle, 'label', function (o, s) { return this.pvp ? `${s === 'p' ? this.pvp.me : this.pvp.foe}の ${this.sp(s).name}` : o(s); });
+  wrap(Battle, 'label', function (o, s) { return this.pvp ? `${s === 'p' ? this.pvp.me : this.pvp.foe}の ${nameOf(this.mon(s))}` : o(s); });
   wrap(Battle, 'setLog', function (o, msg) { o(msg); if (this.pvp && this.pvp.host) this.pvpSync(); });
   wrap(Battle, 'updateBattleHUD', function (o) {
     o();
@@ -7362,7 +7587,7 @@ const Nav = {
 };
 ['openMainMenu', 'openParty', 'openBox', 'openBag', 'openShop', 'openDojo', 'openPokedex', 'openDexViewer', 'openMonsterDetail', 'openMoves', 'openStageSelect', 'openSound', 'openSaveMenu', 'selectMonsterForItem'].forEach(n => Nav.wrap(UI, n));
 Nav.wrap(UI, 'openBoxMon'); Nav.wrap(UI, 'openNews'); Nav.wrap(UI, 'openWear'); Nav.wrap(Multi, 'open'); Nav.wrap(Chat, 'open'); Nav.wrap(Fusion, 'render');
-Nav.wrap(Tower, 'open');
+Nav.wrap(Tower, 'open'); Nav.wrap(Quest, 'open');
 Nav.wrap(Game, 'confirmRestart');
 
 window.addEventListener('DOMContentLoaded', () => Game.init());
