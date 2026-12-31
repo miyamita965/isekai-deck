@@ -1,7 +1,7 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, BLESS } from './data.js?v=5';
-import * as C from './core.js?v=5';
-import { createBattle } from './battle.js?v=5';
+import { FOES, BLESS } from './data.js?v=6';
+import * as C from './core.js?v=6';
+import { createBattle } from './battle.js?v=6';
 export const WAVES = 4, CHOOSE = 15, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0 }; let b, B, raidT = 0, age = 0, falls = 0;
@@ -19,7 +19,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     list.forEach((F, i) => b.meet(F, i, list.length)); if (rand() < 0.4) b.finds.push({ x: 9 + rand() * 4, chest: rand() < 0.45 }); on('wave', { boss: isBoss() });
   }
   function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
-  const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 受け台へ転がる
+  const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 荷車へ転がる
   function drop({ t, skill, by }) {
     s.kills++; const g = Math.ceil(C.foeGold(s.floor) * t.gold * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
     const big = t.size > 1.3, n = (big ? 12 : 1 + (rand() < 0.35)) + (rand() < B.loot ? 1 : 0) + (by?.hero === 'shino' && skill ? 2 : 0); for (let i = 0; i < n; i++) loot(t, s.floor, i);

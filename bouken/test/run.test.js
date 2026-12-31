@@ -33,7 +33,7 @@ test('数字が大きくなり続け、奉納のたびに伸び、いちばん�
 });
 test('拾うまで手に入らず、放っておいてもなくならない', () => {
   const s = C.fresh(0), r = seeded(6); let items = 0; const run = createRun(s, { rand: r, on: (k, e) => { if (k === 'drop') { if (e.d.k === 'i') items++; } } });
-  for (let i = 0; i < 12000; i++) run.step(0.05); assert.equal(s.gold, 0); assert.equal(C.hoardCount(s), 0); assert.equal(s.bag.length, 0); assert.ok(items > 5 && s.drops.length > 10 && s.drops.length < 50, String(s.drops.length));
+  for (let i = 0; i < 12000; i++) run.step(0.05); assert.equal(s.gold, 0); assert.equal(C.hoardCount(s), 0); assert.equal(s.bag.length, 0); assert.ok(items > 5 && s.drops.length > 10 && s.drops.length < 110, String(s.drops.length));
   const v = s.drops.filter(d => d.k === 'g').reduce((a, d) => a + d.v, 0), t = s.drops.filter(d => d.k === 't').reduce((a, d) => a + d.n, 0), c = C.clean(JSON.parse(JSON.stringify(s)), 1); assert.equal(c.drops.length, s.drops.length); assert.ok(C.clean({ ...s, drops: [1, null, { k: 't', i: 99 }, { k: 'g', v: 'x' }, { k: 'i', i: {} }] }, 1));
   for (const d of [...s.drops]) { C.collect(s, d); C.collect(s, d); } assert.ok(Math.abs(s.gold - v) < 1); assert.equal(C.hoardCount(s), t); assert.equal(s.drops.length, 0); assert.ok(v > 100 && t > 100);
 });

@@ -1,5 +1,5 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=5';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=6';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 export const heroOf = id => HEROES.find(h => h.id === id);
 export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], drops: [], junk: 0, last: now });
@@ -41,8 +41,8 @@ export function fuse(s, r, rand) { // 同じ希少さの弱い物3つ → 一段
   const n = rollItem(s, Math.max(...set.map(i => i.l)), rand, 0, set[Math.floor(rand() * 3)].t); n.r = r + 1; s.bag.push(n); return n;
 }
 
-// --- 受け台。敵が落とした物は、拾うまで手に入らない。{k:'g',v,c} 金貨 / {k:'t',i,n} 宝 / {k:'i',i} 装備
-export const TRAY = { g: 8, t: 14, i: 14 }; // これより増えたら、同じ種類にまとめる。なくなりはしない
+// --- 荷車。敵が落とした物は、拾うまで手に入らない。{k:'g',v,c} 金貨 / {k:'t',i,n} 宝 / {k:'i',i} 装備
+export const TRAY = { g: 14, t: 40, i: 20 }; // これより増えたら、同じ種類にまとめる。なくなりはしない
 export function addDrop(s, d) { // 置いた物(まとめたときは、まとめ先)を返す
   const same = s.drops.filter(x => x.k === d.k);
   if (d.k === 'g' && same.length >= TRAY.g) { const x = same.reduce((a, b) => a.c < b.c ? a : b); x.v = Math.min(BIG, x.v + d.v); x.c++; return x; }
@@ -108,7 +108,7 @@ export function clean(o, now) {
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
   s.bag = (Array.isArray(o.bag) ? o.bag : []).slice(0, BAG).map(item).filter(Boolean);
-  s.drops = (Array.isArray(o.drops) ? o.drops : []).slice(0, 80).map(d => { if (d?.k === 'g') return { k: 'g', v: n(d.v, 0, BIG), c: z(d.c, 1, 1e9) }; if (d?.k === 't' && LOOT[d.i]) return { k: 't', i: d.i, n: z(d.n, 1, 1e15) }; const i = d?.k === 'i' && item(d.i); return i ? { k: 'i', i } : null; }).filter(Boolean);
+  s.drops = (Array.isArray(o.drops) ? o.drops : []).slice(0, 140).map(d => { if (d?.k === 'g') return { k: 'g', v: n(d.v, 0, BIG), c: z(d.c, 1, 1e9) }; if (d?.k === 't' && LOOT[d.i]) return { k: 't', i: d.i, n: z(d.n, 1, 1e15) }; const i = d?.k === 'i' && item(d.i); return i ? { k: 'i', i } : null; }).filter(Boolean);
   const p = [...new Set(Array.isArray(o.party) ? o.party : [])].filter(h => heroOf(h)?.join <= s.top).slice(0, PARTY); if (p.length) s.party = p; return s;
 }
 export function fmt(n) {

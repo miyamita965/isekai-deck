@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=5';
+import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=6';
 const CHARS = ['Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian', 'Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Warrior'];
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 
@@ -35,11 +35,10 @@ export function createView(canvas, A, fxBox) {
   for (const x of [-10, -6, 2, 10]) { const g = new THREE.Group(), set = ['yellow', 'green', 'blue', 'red', 'brown'].map(c => { const o = prop('banner_shield_' + c); o.scale.setScalar(0.9); g.add(o); return o; }); g.position.set(x, 0.4, -5.65); scene.add(g); const dye = () => set.forEach((o, i) => { o.visible = i === place; }); flags.push(dye); lay(g, x, dye); }
   function setPlace(f, now) { const p = Math.floor((f - 1) / 5) % PLACES.length; if (p === place) return; const start = place < 0; place = p; lit.set(PLACES[p][1]); if (now || start) { flags.forEach(d => d()); fires.forEach(l => l.color.copy(lit)); } } // 旗は、画面の外へ出た物から新しい色になる
   function flow(d) { for (const r of road) { r.x -= d; if (r.x < -LOOPX / 2) { r.x += LOOPX; r.wrap?.(); } r.o.position.x = r.x; } for (const w of wheels) w.rotation.z -= d / 0.62; }
-  // 宝を運ぶ荷車
+  // 荷車。拾っていない物はここへ落ち、拾うと空になる
   const cart = new THREE.Group(), wheels = [], wood = c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }), box = (w, h, d, x, y, z, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood(c)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cart.add(m); return m; }; scene.add(cart);
   for (const x of [-4, 0, 4]) { const o = prop('floor_wood_large_dark'); o.position.set(x, 0.24, 2.85); o.scale.z = 1.3; cart.add(o); }
   for (const z of [0.2, 5.5]) box(12.3, 0.34, 0.18, 0, 0.3, z, 0x8a5638); for (const x of [-6.1, 6.1]) box(0.2, 0.34, 5.4, x, 0.3, 2.85, 0x8a5638);
-  box(9.7, 0.1, 1.15, 0, 0.13, -0.42, 0x6b3344); for (const z of [-1, 0.13]) box(9.9, 0.16, 0.07, 0, 0.15, z, 0xc8923f); for (const x of [-4.9, 4.9]) box(0.07, 0.16, 1.2, x, 0.15, -0.42, 0xc8923f); // 受け台
   for (const x of [-3.7, 3.7]) { const w = new THREE.Group(), rim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.1, 8, 20), wood(0x6d7078)); w.add(rim); for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(1, 0.11, 0.09), wood(0xa86a42)); s.rotation.z = i * Math.PI / 4; w.add(s); } const hub = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), wood(0x6d7078)); w.add(hub); w.traverse(m => { m.castShadow = true; }); w.position.set(x, 0.6, 5.75); cart.add(w); wheels.push(w); }
 
   // --- 宝の山。床を細かいマスに分け、いま低い所へ積む
@@ -57,7 +56,8 @@ export function createView(canvas, A, fxBox) {
   function over(x, z, r, f) { const a = Math.max(0, Math.floor((x - r + HX) / CELL)), b = Math.min(GW - 1, Math.floor((x + r + HX) / CELL)), c = Math.max(0, Math.floor((z - r - Z0) / CELL)), d = Math.min(GH - 1, Math.floor((z + r - Z0) / CELL)); for (let j = c; j <= d; j++) for (let i = a; i <= b; i++) f(j * GW + i); }
   const FLATS = { sword_1handed: 1, axe_2handed: 1, sword_2handed_color: 1, shield_round: 1, sword_shield_gold: 1 };
   function pose(k, n, p, x, y, z, spin = 0) { const l = LOOT[k]; if (FLATS[l.m]) E.set(-Math.PI / 2 + p.tilt * Math.sin(p.ry), 0, p.ry + spin, 'YXZ'); else E.set(p.tilt * Math.sin(p.ry * 3), p.ry + spin, p.tilt * Math.cos(p.ry * 5)); M.compose(V.set(x, y + (FLATS[l.m] ? 0.12 : 0), z), Q.setFromEuler(E), SC.setScalar(l.s)); pool[k].setMatrixAt(n, M); pool[k].instanceMatrix.needsUpdate = true; }
-  function setHoard(counts) { high.fill(0); shownN = 0; flying.length = 0; const L = []; counts.forEach((c, k) => { pool[k].count = 0; for (let i = 0; i < Math.min(c, CAP(k)); i++) L.push(k); }); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } for (const k of L) { const p = land(k), n = pool[k].count++; pose(k, n, p, p.x, p.y, p.z); } }
+  function setHoard(counts) { // 訪ねた一団の宝の山を見せる。自分の荷車では使わない
+    high.fill(0); shownN = 0; flying.length = 0; const L = []; LOOT.forEach((_, k) => { const c = counts[k] || 0; pool[k].count = 0; for (let i = 0; i < Math.min(c, CAP(k)); i++) L.push(k); }); for (let i = L.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [L[i], L[j]] = [L[j], L[i]]; } for (const k of L) { const p = land(k), n = pool[k].count++; pose(k, n, p, p.x, p.y, p.z); } }
   function loot(k, from, i = 0) { let n = pool[k].count, fade = false; if (n >= CAP(k)) { n = Math.floor(Math.random() * n); fade = true; } else pool[k].count++; const p = fade ? null : land(k); if (fade) { spark(from.x, 1, from.z, 0xffd25a, 5); return; } flying.push({ k, n, p, x: from.x, z: from.z, y0: from.y || 0.6, t: -0.25 - i * 0.07 }); pose(k, n, p, 0, -9, 0); }
 
   // --- 人と骸骨
@@ -121,24 +121,23 @@ export function createView(canvas, A, fxBox) {
   // 道ばたの宝箱とたる
   const things = new Map(); function drawFinds(L) { for (const f of L) { let g = things.get(f); if (!g) { g = new THREE.Group(); g.add(prop(f.chest ? 'chest' : 'barrel_small'), prop('chest_gold')); g.position.z = -4.6; g.scale.setScalar(f.chest ? 0.75 : 0.9); scene.add(g); things.set(f, g); } g.position.x = f.x; g.children[0].visible = !f.open; g.children[1].visible = !!f.open && f.chest; } for (const [f, g] of things) if (!L.includes(f)) { scene.remove(g); things.delete(f); } }
   show.find = f => { spark(f.x, 0.8, -4.4, f.chest ? 0xffd25a : 0xc98a55, f.chest ? 20 : 10, 4); if (f.chest) ring(f.x, -4.4, 1.6, 0xffd25a); };
-  // --- 受け台の上の品。拾うと、3Dのまま行き先(かばん・金貨・荷車)へ飛ぶ
-  const tray = new Map(), disc = new THREE.CircleGeometry(0.42, 24), modelOf = d => d.k === 'i' ? GEAR[d.i.t].models[d.i.r] : d.k === 't' ? LOOT[d.i].m : d.c > 12 ? 'coin_stack_medium' : d.c > 2 ? 'coin_stack_small' : 'coin';
+  // --- 荷車に落ちた品。拾うと、3Dのまま行き先(かばん・金貨・宝の数)へ飛ぶ
+  const tray = new Map(), disc = new THREE.CircleGeometry(0.6, 24), modelOf = d => d.k === 'i' ? GEAR[d.i.t].models[d.i.r] : d.k === 't' ? LOOT[d.i].m : d.c > 12 ? 'coin_stack_medium' : d.c > 2 ? 'coin_stack_small' : 'coin';
   function lay1(d, from, wait = 0) {
-    let best = null; for (let t = 0; t < 8; t++) { const x = (Math.random() - 0.5) * 8.6, z = -0.75 + Math.random() * 0.7; let near = 9; for (const o of tray.values()) near = Math.min(near, Math.hypot(o.x - x, (o.z - z) * 1.6)); if (!best || near > best.near) best = { x, z, near }; }
-    const m = modelOf(d), g = new THREE.Group(), o = prop(m); g.add(o); if (d.k === 'i') { o.scale.setScalar(0.72); if (/shield/i.test(m)) o.rotation.x = -0.5; else o.rotation.z = -0.9; if (d.i.r) { o.traverse(q => { if (q.isMesh) { q.material = q.material.clone(); q.material.emissive = new THREE.Color(RARE[d.i.r][1]); q.material.emissiveIntensity = 0.25; } }); } const c = new THREE.Mesh(disc, glow(RARE[d.i.r][1], 0.75)); c.rotation.x = -Math.PI / 2; c.position.y = 0.02; g.add(c); } else { const l = d.k === 't' ? LOOT[d.i] : null; o.scale.setScalar(l ? l.s * Math.min(1, 0.42 / l.r) : m === 'coin' ? 1.5 : 0.7); }
+    let best = null; for (let t = 0; t < 9; t++) { const z = 0.8 + Math.random() * 3.1, x = (Math.random() - 0.5) * (9.2 - z * 0.35); let near = 9; for (const o of tray.values()) near = Math.min(near, Math.hypot(o.x - x, o.z - z)); if (!best || near > best.near) best = { x, z, near }; }
+    const m = modelOf(d), g = new THREE.Group(), o = prop(m); g.add(o); if (d.k === 'i') { o.scale.setScalar(1.05); if (/shield/i.test(m)) o.rotation.x = -0.5; else o.rotation.z = -0.9; if (d.i.r) { o.traverse(q => { if (q.isMesh) { q.material = q.material.clone(); q.material.emissive = new THREE.Color(RARE[d.i.r][1]); q.material.emissiveIntensity = 0.25; } }); } const c = new THREE.Mesh(disc, glow(RARE[d.i.r][1], 0.75)); c.rotation.x = -Math.PI / 2; c.position.y = 0.02; g.add(c); } else { const l = d.k === 't' ? LOOT[d.i] : null; o.scale.setScalar(l ? l.s : m === 'coin' ? 1.7 : 1); }
     const T = { g, o, m, ...best, ry: Math.random() * 6.28, from, t: from ? -wait * 0.06 : 1 }; g.visible = !from; scene.add(g); tray.set(d, T); return T;
   }
   function drawTray(L, dt, show) {
     for (const d of L) { let T = tray.get(d); if (T && T.m !== modelOf(d)) { scene.remove(T.g); tray.delete(d); const N = lay1(d); N.x = T.x; N.z = T.z; T = N; } T ||= lay1(d);
-      if (T.t < 1) T.t = Math.min(1, T.t + dt * 1.9); const k = Math.max(0, T.t), y = 0.2, lift = d.k === 'i' ? 0.32 : 0; T.g.visible = show && T.t >= 0; if (k < 1) { T.g.position.set(T.from.x + (T.x - T.from.x) * k, y + (1 - k) * 0.8 + Math.sin(k * Math.PI) * 1.9, T.from.z + (T.z - T.from.z) * k); T.g.rotation.y = T.ry + (1 - k) * 9; } else { T.g.position.set(T.x, y, T.z); T.o.position.y = lift + (d.k === 'i' ? Math.sin(last * 3 + T.ry) * 0.06 : 0); T.g.rotation.y = d.k === 'i' ? Math.sin(last + T.ry) * 0.6 : T.ry; } }
+      if (T.t < 1) T.t = Math.min(1, T.t + dt * 1.9); const k = Math.max(0, T.t), y = 0.32, lift = d.k === 'i' ? 0.42 : 0; T.g.visible = show && T.t >= 0; if (k < 1) { T.g.position.set(T.from.x + (T.x - T.from.x) * k, y + (1 - k) * 0.8 + Math.sin(k * Math.PI) * 1.9, T.from.z + (T.z - T.from.z) * k); T.g.rotation.y = T.ry + (1 - k) * 9; } else { T.g.position.set(T.x, y, T.z); T.o.position.y = lift + (d.k === 'i' ? Math.sin(last * 3 + T.ry) * 0.06 : 0); T.g.rotation.y = d.k === 'i' ? Math.sin(last + T.ry) * 0.6 : T.ry; } }
     for (const [d, T] of tray) if (!L.includes(d)) { scene.remove(T.g); tray.delete(d); }
   }
   show.drop = ({ d, at, t, i }) => { if (at === d) lay1(d, { x: t.x, z: t.z }, i); if (d.k === 'i' && at === d && d.i.r > 1) { add(beamG, RARE[d.i.r][1], 1.6, (m, k) => { m.position.set(t.x, 3, t.z); m.material.opacity = 0.6 * (1 - k); }); shake = Math.max(shake, d.i.r > 2 ? 0.3 : 0); } };
-  const touch = (px, py, r) => [...tray].filter(([, T]) => { if (T.t < 1) return false; const [x, y] = screen(T.x, 0.45, T.z); return Math.hypot(x - px, y - py) < r; }).map(e => e[0]);
+  const touch = (px, py, r) => [...tray].filter(([, T]) => { if (T.t < 1) return false; const [x, y] = screen(T.x, 0.65, T.z); return Math.hypot(x - px, y - py) < r; }).map(e => e[0]);
   const P0 = new THREE.Vector3(), P1 = new THREE.Vector3();
   function take(d, px, py, done) { // 台から取り上げて飛ばす。px,py は行き先の画面位置
     const T = tray.get(d); if (!T) return done?.(); tray.delete(d); const { x, z } = T; spark(x, 0.5, z, d.k === 'i' ? RARE[d.i.r][1] : 0xffd25a, 5, 2);
-    if (d.k === 't') { scene.remove(T.g); for (let q = 0; q < Math.min(4, d.n); q++) loot(d.i, { x, z, y: 0.4 }, q * 0.6 - 2); return done?.(); }
     const y = T.g.position.y, r0 = T.g.rotation.y, big = d.k === 'i' ? 1 : 0.8; let end = 0; T.g.children[1]?.removeFromParent();
     fx.push({ m: T.g, t: 0, T: d.k === 'i' ? 0.75 : 0.5, keep: 1, f: (m, k) => { const e = k * k * (3 - 2 * k); P1.set(px / W * 2 - 1, 1 - py / H * 2, 0.5).unproject(cam).sub(cam.position).normalize().multiplyScalar(dist * zoom * 0.5).add(cam.position); P0.set(x, y + Math.sin(Math.min(1, k * 2) * Math.PI / 2) * 0.9, z).lerp(P1, e); m.position.copy(P0); m.rotation.set(0, r0 + e * 11, e * 0.6); m.scale.setScalar(big * (1 + Math.sin(k * Math.PI) * 0.35) * (1 - e * 0.68)); if (k >= 1 && !end) { end = 1; done?.(); } } });
   }

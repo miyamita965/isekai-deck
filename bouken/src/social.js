@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT, PERM } from './data.js?v=5';
-import * as C from './core.js?v=5';
-import { isId } from './net.js?v=5';
+import { HEROES, LOOT, PERM } from './data.js?v=6';
+import * as C from './core.js?v=6';
+import { isId } from './net.js?v=6';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -89,6 +89,6 @@ export function dropOffers(S) { // 交換台の品が変わったら、合わな
 export const raidTotal = (S, camps) => S.pts + camps.reduce((a, c) => a + c.raid, 0);
 export function raided(S, pts, now) { roll(S, now); S.used.raid++; S.pts = Math.min(RAID_MAX, S.pts + pts); }
 export function claim(S, s, total, rand) { // 届いた目標のうち、まだ受け取っていないほうび
-  if (!S.pts || S.claimed >= GOALS.length || total < GOALS[S.claimed]) return null; const k = S.claimed++, i = C.rollItem(s, s.best, rand); i.r = Math.max(i.r, Math.min(4, k + 1)); C.addItem(s, i); const g = Math.ceil(C.goldRate(s) * (6 + k * 4)), loot = []; s.gold += g; for (let q = 0; q < 12 + k * 6; q++) { const l = C.rollLoot(s.best + 5, rand); s.hoard[l] += Math.round(C.perm(s, 'loot')); loot.push(l); } return { k, i, g, loot };
+  if (!S.pts || S.claimed >= GOALS.length || total < GOALS[S.claimed]) return null; const k = S.claimed++, i = C.rollItem(s, s.best, rand); i.r = Math.max(i.r, Math.min(4, k + 1)); C.addItem(s, i); const g = Math.ceil(C.goldRate(s) * (6 + k * 4)), loot = []; s.gold += g; for (let q = 0; q < 12 + k * 6; q++) { const l = C.rollLoot(s.best + 5, rand); C.addDrop(s, { k: 't', i: l, n: Math.round(C.perm(s, 'loot')) }); loot.push(l); } return { k, i, g, loot };
 }
 export const ago = (t, now) => { const m = Math.max(0, (now - t) / 6e4); return m < 5 ? 'さっき' : m < 60 ? Math.floor(m) + '分前' : m < 1440 ? Math.floor(m / 60) + '時間前' : Math.floor(m / 1440) + '日前'; };
