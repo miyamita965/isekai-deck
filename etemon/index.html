@@ -153,6 +153,7 @@
   <div class="glass-hud rounded-3xl p-4 sm:p-5 w-full max-w-3xl my-2">
     <!-- オートセーブ再開ボタン -->
     <button type="button" onclick="Move.take()" class="big-btn w-full mb-3 py-2.5 rounded-2xl bg-slate-800 border-2 border-emerald-400 text-emerald-200 font-black text-sm">📥 引き継ぎ（ほかの端末のデータで遊ぶ）</button>
+    <button type="button" onclick="Save.openBackups()" class="big-btn w-full mb-3 py-2.5 rounded-2xl bg-slate-800 border-2 border-amber-400 text-amber-200 font-black text-sm">🛟 控え・ファイルからデータを戻す</button>
     <div id="continue-box" class="hidden mb-4 pb-3 border-b border-slate-700">
       <button type="button" id="btn-continue-game" onclick="Game.continueGame()" class="big-btn w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 border-2 border-yellow-200 text-slate-950 font-black text-sm sm:text-lg flex items-center justify-center gap-2">
         <span>💾 つづきから冒険する</span>
@@ -1331,6 +1332,7 @@ const Look = {
 
 /* ---------- お知らせ（アップデートの内容）。公開のたびに先頭へ足す ---------- */
 const CHANGELOG = [
+  { v: 9, date: '2026年12月31日', items: ['セーブが消えにくくなりました。2か所に保存し、自動で控えも残します。', 'まちがえて「はじめから」や消去をしても、「控えから戻す」で元に戻せます。', 'セーブをファイルに保存できるようになりました（メニューの「セーブデータ管理」）。', '2つの画面で同時に開いた時、古いデータで上書きされる不具合を直しました。'] },
   { v: 8, date: '2026年12月30日', items: ['データの引っ越しが簡単に。今の端末の「別の端末へ送る」に出る8文字を、新しい端末の「引き継ぎ」に入れるだけです。'] },
   { v: 7, date: '2026年12月30日', items: ['各エリアに「服屋」を追加。髪型・ぼうし・服・アクセサリーを自由に変えられます（無料）。友達からも見えます。', 'メニューに「お知らせ」を追加。アップデートの内容をここで確認できます。'] },
   { v: 6, date: '2026年12月30日', items: ['手持ちの順番とPCボックスを、≡ や長押しのドラッグで並べ替えられるようになりました。'] },
@@ -2751,6 +2753,255 @@ function getIvGrade(iv) {
 ============================================================================ */
 const SAVE_KEY = 'aether_monsters_3d_dx_save_v2';
 
+/* ---------- セーブを守る係。
+   ・localStorage と IndexedDB の2か所に書き、起動時に新しくて読める方を使う
+   ・自動の控えを残し、上書きや消去の前には必ず控えを取る
+   ・別のタブで遊び始めたら、古いタブからの上書きを止める ---------- */
+const Save = {
+  OWNER: 'etemon_owner', BAK: SAVE_KEY + '_bak', id: Date.now().toString(36) + Math.random().toString(36).slice(2, 9),
+  ready: false, claimed: false, frozen: false, mem: null, lastAuto: 0, writing: Promise.resolve(true),
+
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  // 読めるセーブなら中身を、だめなら null を返す
+  parse(text) {
+    try {
+      const d = JSON.parse(text), mon = m => m && typeof m === 'object' && m.speciesId;
+      if (!d || !Array.isArray(d.party) || ![...d.party, ...(Array.isArray(d.box) ? d.box : [])].some(mon)) return null;
+      return d;
+    } catch (e) { return null; }
+  },
+  limit(p, ms) { return Promise.race([p, new Promise((ok, ng) => setTimeout(() => ng(new Error('timeout')), ms))]); },
+
+  /* IndexedDB。接続が切れていたら1回だけつなぎ直す */
+  db() {
+    if (!this._db) {
+      const p = this._db = new Promise((ok, ng) => {
+        const r = indexedDB.open('etemon_save', 1), drop = () => { if (this._db === p) this._db = null; };
+        r.onupgradeneeded = () => r.result.createObjectStore('s');
+        r.onsuccess = () => { r.result.onclose = drop; r.result.onversionchange = () => { r.result.close(); drop(); }; ok(r.result); };
+        r.onerror = () => ng(r.error);
+      });
+      p.catch(() => { if (this._db === p) this._db = null; });
+    }
+    return this._db;
+  },
+  async tx(mode, fn, again = true) {
+    try {
+      const db = await this.db();
+      return await new Promise((ok, ng) => {
+        const t = db.transaction('s', mode), r = fn(t.objectStore('s'));
+        t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => ng(t.error || new Error('abort'));
+      });
+    } catch (e) { this._db = null; if (again) return this.tx(mode, fn, false); throw e; }
+  },
+
+  async boot() {
+    const raw = this.get(SAVE_KEY), a = this.parse(raw);
+    let rec = null, b = null;
+    try { rec = await this.limit(this.tx('readonly', s => s.get('latest')), 3000); b = rec && this.parse(rec.text); } catch (e) { console.warn('save db', e); }
+    if (raw && !a) this.backup('broken', raw);
+    if (b && (!a || (b.savedAt || 0) > (a.savedAt || 0))) { this.mem = rec.text; this.set(SAVE_KEY, rec.text); this.healed = !a; }
+    else this.mem = a ? raw : null;
+    this.damaged = !!raw && !a && !b;
+    this.ready = true;
+  },
+  // いま続きから遊べるデータ（文字）。なければ null
+  current() {
+    const raw = this.get(SAVE_KEY), a = this.parse(raw), b = this.parse(this.mem);
+    return a && (!b || (a.savedAt || 0) >= (b.savedAt || 0)) ? raw : b ? this.mem : null;
+  },
+
+  // このタブが遊んでいるタブだと名乗る
+  claim() { this.claimed = true; this.set(this.OWNER, this.id); try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {} },
+  mine() { const o = this.get(this.OWNER); return !o || o === this.id; },
+  yield() {
+    if (this.frozen) return;
+    this.frozen = true;
+    try { Multi.leave(); } catch (e) {}
+    const d = document.createElement('div'); d.id = 'save-yield';
+    d.setAttribute('style', 'position:fixed;inset:0;z-index:10100;pointer-events:auto;background:rgba(6,9,19,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:24px;text-align:center;color:#fff;font-weight:900');
+    d.innerHTML = '<div style="font-size:18px">別の画面（タブ）でエテモンを開いています</div><div style="font-size:13px;color:#cbd5e1">セーブが古い内容で上書きされないように、この画面は止めました。</div><button type="button" onclick="location.reload()" style="background:#fbbf24;color:#0f172a;border-radius:16px;padding:14px 24px;font-weight:900">この画面で続きから遊ぶ</button>';
+    document.body.append(d);
+  },
+
+  write(state) {
+    if (this.frozen) return false;
+    if (!this.mine()) { this.yield(); return false; }
+    this.set(this.OWNER, this.id);
+    state.savedAt = Math.max(Date.now(), (state.savedAt || 0) + 1);
+    const text = JSON.stringify(state);
+    this.mem = text;
+    const local = this.store(text), n = Date.now();
+    if (n - this.lastAuto > 600000) { this.lastAuto = n; this.backup('auto', text); }
+    this.writing = this.limit(this.tx('readwrite', s => s.put({ at: state.savedAt, text }, 'latest')), 6000).then(() => true, () => false).then(db => { this.warn(!local && !db); return local || db; });
+    return true;
+  },
+  // 容量がいっぱいなら、予備をどけてもう一度だけ試す
+  store(text) { if (this.set(SAVE_KEY, text)) return true; try { localStorage.removeItem(this.BAK); } catch (e) {} return this.set(SAVE_KEY, text); },
+  warn(on) {
+    let d = document.getElementById('save-warn');
+    if (!on) { if (d) d.remove(); return; }
+    if (d) return;
+    d = document.createElement('div'); d.id = 'save-warn';
+    d.setAttribute('style', 'position:fixed;left:8px;right:8px;bottom:8px;z-index:10095;pointer-events:auto;background:#be123c;color:#fff;border-radius:16px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:900;font-size:13px');
+    d.innerHTML = '<span>⚠️ セーブできていません。閉じる前に、ファイルへ保存してください。</span><button type="button" onclick="Save.toFile()" style="background:#fff;color:#be123c;border-radius:12px;padding:10px 14px;white-space:nowrap;font-weight:900">ファイルに保存</button>';
+    document.body.append(d);
+  },
+
+  /* 控え。auto=自動（新しい6つ＋1日1つを7日分） guard=上書き・消去の前（10個） broken=読めなかったもの（2個） */
+  async backup(kind, text) {
+    const at = Date.now(), key = `b:${kind}:${at}:${Math.random().toString(36).slice(2, 6)}`;
+    try {
+      // 何度も開き直した時に、古い控えが押し出されないようにする
+      if (kind === 'auto' && (await this.backups(true)).some(b => b.kind === 'auto' && Math.abs(at - b.at) < 540000)) return true;
+      await this.limit(this.tx('readwrite', s => s.put({ key, kind, at, text }, key)), 6000);
+    } catch (e) { return false; }
+    try {
+      const all = await this.backups(true), days = new Set(), drop = [], n = { auto: 0, guard: 0, broken: 0 };
+      all.forEach(b => {
+        const i = n[b.kind]++, day = new Date(b.at).toDateString(), first = !days.has(day);
+        if (b.kind === 'auto') { if (first && days.size < 7) days.add(day); else if (i >= 6) drop.push(b.key); }
+        else if (i >= (b.kind === 'guard' ? 10 : 2)) drop.push(b.key);
+      });
+      if (drop.length) await this.tx('readwrite', s => { drop.forEach(k => s.delete(k)); });
+    } catch (e) { console.warn(e); }
+    return true;
+  },
+  async backups(raw) {
+    const all = (await this.limit(this.tx('readonly', s => s.getAll()), 6000)).filter(b => b.key).sort((a, b) => b.at - a.at);
+    return raw ? all : all.filter(b => b.kind !== 'broken' && this.parse(b.text));
+  },
+  // 上書きや消去の前に呼ぶ。控えを残せたら true
+  async guard() {
+    const text = this.current(); if (!text) return true;
+    if (await this.backup('guard', text)) return true;
+    return this.set(this.BAK, text);
+  },
+  async guardOrAsk() { return await this.guard() || confirm('今のデータの控えを作れませんでした。このまま進むと、今のデータは元に戻せません。進みますか？'); },
+
+  // 別のデータに入れ替える。書き込めたことを確かめてから true を返す
+  async replace(text) {
+    const d = this.parse(text); if (!d) return false;
+    if (this.claimed) Game.autoSave();
+    if (this.frozen && this.claimed) return false;
+    if (!await this.guardOrAsk()) return false;
+    const old = this.parse(this.current());
+    d.started = true; d.savedAt = Math.max(Date.now(), (old && old.savedAt || 0) + 1, (d.savedAt || 0) + 1);
+    const out = JSON.stringify(d);
+    this.frozen = true; this.set(this.OWNER, this.id);
+    const local = this.store(out);
+    let db = false; try { await this.limit(this.tx('readwrite', s => s.put({ at: d.savedAt, text: out }, 'latest')), 6000); db = true; } catch (e) {}
+    if (local || db) { this.mem = out; return true; }
+    this.frozen = false; return false;
+  },
+  async erase() {
+    if (this.claimed) Game.autoSave();
+    if (!await this.guardOrAsk()) return;
+    this.frozen = true; this.set(this.OWNER, this.id);
+    try { await this.limit(this.tx('readwrite', s => s.delete('latest')), 6000); } catch (e) {}
+    try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+    this.mem = null; location.hash = ''; location.reload();
+  },
+  async load(text) {
+    if (await this.replace(text)) { location.hash = ''; location.reload(); }
+    else Game.toast('データを入れ替えられませんでした。今のデータはそのままです');
+  },
+
+  // 足りない所や壊れた所を直す。種類が分からないモンスターは消さずに取っておき、次に開いた時また試す
+  repair(S) {
+    const obj = v => v && typeof v === 'object' && !Array.isArray(v), num = (v, d) => Number.isFinite(v) ? v : d, has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    ['bag', 'pokedex'].forEach(k => { if (!obj(S[k])) S[k] = {}; });
+    if (!Array.isArray(S.badges)) S.badges = []; S.badges = Array.from({ length: 10 }, (v, i) => !!S.badges[i]);
+    S.started = true; S.money = num(S.money, 0); S.battleSpeed = S.battleSpeed === 2 ? 2 : 1; S.stageIdx = STAGES[S.stageIdx] ? Number(S.stageIdx) : 0;
+    const lost = [], fix = m => {
+      if (!m || typeof m !== 'object') return false;
+      try { Mega.revert(m); } catch (e) {}
+      const sp = MONSTER_DB[m.speciesId]; if (!sp) { lost.push(m); return false; }
+      m.uid = m.uid || Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      m.level = Math.max(1, Math.min(100, Math.floor(num(m.level, 5)))); m.exp = num(m.exp, Math.pow(m.level, 3));
+      ['ivs', 'evs'].forEach(k => { if (!obj(m[k])) m[k] = {}; ['hp', 'atk', 'def', 'spa', 'spd', 'spe'].forEach(j => { m[k][j] = num(m[k][j], 0); }); });
+      if (!has(NATURES, m.nature)) m.nature = 'hardy'; if (!has(ABILITIES, m.ability)) m.ability = sp.ability;
+      if (m.heldItem && !ITEM_DB[m.heldItem]) m.heldItem = null;
+      m.moves = (Array.isArray(m.moves) ? m.moves : []).filter(x => x && has(MOVES, x.id)); if (!m.moves.length) m.moves = createMonsterInstance(m.speciesId, m.level).moves;
+      m.moves.forEach(x => { x.maxPp = num(x.maxPp, MOVES[x.id].pp); x.pp = num(x.pp, x.maxPp); });
+      m.hp = Math.max(0, num(m.hp, 1)); recalcStats(m, false);
+      return true;
+    };
+    const back = Array.isArray(S.lost) ? S.lost : [];
+    S.party = (Array.isArray(S.party) ? S.party : []).filter(fix); S.box = (Array.isArray(S.box) ? S.box : []).filter(fix);
+    S.box.push(...back.filter(fix)); S.box.unshift(...S.party.splice(6));
+    if (lost.length) S.lost = lost; else delete S.lost;
+    if (!S.party.length && S.box.length) S.party.push(S.box.shift());
+    if (!S.party.length) throw new Error('no monsters');
+  },
+
+  /* ファイルへの控え。ブラウザのデータが丸ごと消えても戻せる */
+  code(text) { return 'ETM1:' + btoa(unescape(encodeURIComponent(text))); },
+  decode(code) {
+    try { const raw = String(code).replace(/\s/g, ''); if (!raw.startsWith('ETM1:')) return null; const text = decodeURIComponent(escape(atob(raw.slice(5)))); return this.parse(text) ? text : null; } catch (e) { return null; }
+  },
+  async toFile() {
+    if (this.claimed) Game.autoSave();
+    const text = this.current(); if (!text) return Game.toast('保存するデータがありません');
+    const d = new Date(), z = n => String(n).padStart(2, '0'), name = `etemon-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}.txt`;
+    const file = new File([this.code(text)], name, { type: 'text/plain' });
+    try {
+      if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    } catch (e) { if (e && e.name === 'AbortError') return; return Game.toast('ファイルに保存できませんでした。「文字をコピーする方法」を使ってください'); }
+    this.set('etemon_filebak', String(Date.now())); Game.toast('📄 ファイルに控えを出しました');
+  },
+  fromFile() {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.txt,text/plain'; i.style.display = 'none'; document.body.append(i);
+    i.onchange = async () => {
+      const f = i.files[0]; i.remove(); if (!f) return;
+      let text = null; try { text = this.decode(await f.text()); } catch (e) {}
+      if (!text) return Game.toast('エテモンのセーブファイルではないか、壊れています');
+      this.ask(text, 'ファイルのデータ');
+    };
+    i.click();
+  },
+  fileAge() { const t = Number(this.get('etemon_filebak') || 0); return t ? Math.floor((Date.now() - t) / 86400000) : -1; },
+  remind() {
+    const age = this.fileAge(), last = Number(this.get('etemon_bakremind') || 0);
+    if (age >= 0 && age < 14 || Date.now() - last < 7 * 86400000 || Game.state.party.length + Game.state.box.length < 4) return;
+    this.set('etemon_bakremind', String(Date.now())); Game.toast('📄 メニューの「セーブデータ管理」で、ファイルにも控えを残しておくと安心です');
+  },
+
+  sum(text) {
+    const d = this.parse(text), m = d.party[0] || d.box[0], sp = m && (MONSTER_DB[m.speciesId] || d.fused && d.fused[m.speciesId] && d.fused[m.speciesId].sp);
+    return `先頭：${sp ? clean(sp.name) : '？'} Lv.${int(m && m.level, 1, 100, 1)}<br>バッジ ${(Array.isArray(d.badges) ? d.badges : []).filter(Boolean).length}個 ｜ 手持ち ${d.party.length}匹 ｜ ボックス ${(Array.isArray(d.box) ? d.box : []).length}匹`;
+  },
+  when(t) { return new Date(t).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); },
+  ask(text, label) {
+    this.pending = text;
+    UI.openModal('🛟 データの入れ替え', `<div class="space-y-3 text-center"><p class="font-black text-white">${label}</p>
+      <div class="bg-slate-900 border border-emerald-400 rounded-2xl p-4 text-sm font-bold text-white">${this.sum(text)}</div>
+      ${this.current() ? '<p class="text-xs font-bold text-amber-300">今のデータは控えに残してから入れ替えます。</p>' : ''}
+      <button type="button" onclick="Save.load(Save.pending)" class="big-btn w-full py-3.5 rounded-2xl bg-emerald-600 font-black text-white">このデータで遊ぶ</button>
+      <button type="button" onclick="UI.closeModal()" class="big-btn w-full py-3 rounded-2xl bg-slate-700 font-black text-white">やめる</button></div>`);
+  },
+  async openBackups() {
+    let L = []; try { L = await this.backups(); } catch (e) {}
+    const bak = this.get(this.BAK); if (this.parse(bak)) L.push({ kind: 'guard', at: this.parse(bak).savedAt || Date.now(), text: bak });
+    this.shown = L;
+    UI.openModal('🛟 控えから戻す', `<div class="space-y-3"><p class="text-xs text-slate-300">この端末に自動で残した控えです。戻す時も、今のデータは控えに残ります。</p>
+      ${L.map((b, i) => `<button type="button" onclick="Save.ask(Save.shown[${i}].text, '${this.when(b.at)} の控え')" class="w-full text-left bg-slate-900 border border-slate-600 rounded-2xl p-3"><div class="font-black text-sm text-amber-300">${this.when(b.at)}<span class="text-xs text-slate-400">　${b.kind === 'guard' ? '入れ替え・消去の前' : '自動'}</span></div><div class="text-xs font-bold text-white mt-1">${this.sum(b.text)}</div></button>`).join('') || '<p class="text-sm font-bold text-white text-center py-3">この端末には、まだ控えがありません。</p>'}
+      <button type="button" onclick="Save.fromFile()" class="big-btn w-full py-3 rounded-2xl bg-sky-700 font-black text-sm text-white">📄 ファイルから戻す</button></div>`);
+  },
+  confirmErase() {
+    UI.openModal('🗑️ データの消去', `<div class="space-y-3 text-center"><p class="text-sm font-bold text-white">今のデータを消して、最初からやり直しますか？</p><p class="text-xs text-amber-300 font-bold">まちがえた時は「控えから戻す」で戻せます。</p>
+      <button type="button" onclick="UI.closeModal()" class="big-btn w-full py-3.5 rounded-2xl bg-slate-700 font-black text-white">やめる</button>
+      <button type="button" onclick="Save.erase()" class="big-btn w-full py-3 rounded-2xl bg-rose-800 border border-rose-400 font-black text-sm text-white">消去する</button></div>`);
+  }
+};
+window.addEventListener('storage', e => { if (Save.claimed && e.key === Save.OWNER && e.newValue && e.newValue !== Save.id) Save.yield(); });
+// 閉じる時・ほかのアプリに切り替えた時にも保存する（バトル中は、とちゅうの状態を残さない）
+const saveOnLeave = () => { if (Save.claimed && Game.mode === 'overworld') Game.autoSave(); };
+window.addEventListener('pagehide', saveOnLeave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveOnLeave(); else if (Save.claimed && !Save.mine()) Save.yield(); });
+
 const Game = {
   mode: 'title',
   _startingLock: false,
@@ -2766,13 +3017,15 @@ const Game = {
     battleSpeed: 1
   },
 
-  init() {
+  async init() {
     try { Engine3D.init(); } catch (e) { console.warn('Engine3D init fallback:', e); }
     try { Input.init(); } catch (e) { console.warn('Input init fallback:', e); }
     try { Mega.init(); } catch (e) { console.warn(e); }
     this.bindTitleButtons();
     try { this.drawStarterPics(); } catch (e) { console.warn(e); }
+    await Save.boot();
     this.checkSavedData();
+    if (Save.damaged) this.loadFailed();
     // セーブがあればそのまま再開する（メニューの「はじめから」で来た時はタイトルに残る）
     if (location.hash === '#new') {
       try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
@@ -2787,7 +3040,7 @@ const Game = {
   confirmRestart() {
     UI.openModal('🔄 はじめから', `<div class="space-y-3 text-center">
       <p class="text-sm font-bold text-white">最初のパートナー選びに戻ります。</p>
-      <p class="text-xs text-rose-300 font-bold">パートナーを選ぶと、今のセーブは消えて上書きされます。<br>選ぶ前なら「つづきから」で戻れます。</p>
+      <p class="text-xs text-rose-300 font-bold">パートナーを選ぶと、今のセーブは上書きされます。<br>前のデータは「控えから戻す」で戻せます。</p>
       <button type="button" onclick="Game.autoSave(); location.hash = 'new'; location.reload();" class="big-btn w-full py-3 rounded-2xl bg-rose-700 border border-rose-400 font-black text-white">はじめからにする</button>
       <button type="button" onclick="Nav.back()" class="big-btn w-full py-3 rounded-2xl bg-slate-700 font-black text-white">やめる</button></div>`);
   },
@@ -2853,27 +3106,38 @@ const Game = {
   },
 
   checkSavedData() {
-    try {
-      const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.started && parsed.party?.length > 0) {
-          document.getElementById('continue-box').classList.remove('hidden');
-          const badgesCnt = parsed.badges.filter(Boolean).length;
-          const dexCnt = Object.values(parsed.pokedex || {}).filter(x => x.caught).length;
-          document.getElementById('continue-summary').textContent = `STAGE ${parsed.stageIdx + 1} / バッジ${badgesCnt} / 図鑑${dexCnt}`;
-        }
-      }
-    } catch (e) {}
+    const d = Save.parse(Save.current()); if (!d) return;
+    document.getElementById('continue-box').classList.remove('hidden');
+    const badgesCnt = (Array.isArray(d.badges) ? d.badges : []).filter(Boolean).length;
+    const dexCnt = Object.values(d.pokedex || {}).filter(x => x && x.caught).length;
+    document.getElementById('continue-summary').textContent = `STAGE ${(d.stageIdx || 0) + 1} / バッジ${badgesCnt} / 図鑑${dexCnt}`;
   },
 
-  startNew(starterId) {
-    if (this._startingLock) return;
+  // 読み込めなかった時。だまって最初の画面に戻すと、新しく始めて上書きしてしまう
+  loadFailed() {
+    UI.openModal('⚠️ セーブを読み込めませんでした', `<div class="space-y-3 text-center"><p class="text-sm font-bold text-white">データは消していません。<br>通信が不安定な時は、読み込み直すと直ることがあります。</p>
+      <button type="button" onclick="location.hash = ''; location.reload()" class="big-btn w-full py-3.5 rounded-2xl bg-emerald-600 font-black text-white">もう一度読み込む</button>
+      <button type="button" onclick="Save.openBackups()" class="big-btn w-full py-3 rounded-2xl bg-amber-600 font-black text-white">🛟 控えから戻す</button></div>`);
+  },
+
+  askOverwrite(id) {
+    UI.openModal('🔄 はじめから', `<div class="space-y-3 text-center"><p class="text-sm font-bold text-white">この端末には、遊んでいるデータがあります。</p>
+      <div class="bg-slate-900 border border-amber-400 rounded-2xl p-4 text-sm font-bold text-white">${Save.sum(Save.current())}</div>
+      <button type="button" onclick="UI.closeModal(); Game.continueGame()" class="big-btn w-full py-3.5 rounded-2xl bg-amber-400 font-black text-slate-950">つづきから遊ぶ</button>
+      <button type="button" onclick="Game.startNew(${Number(id)}, true)" class="big-btn w-full py-3 rounded-2xl bg-rose-800 border border-rose-400 font-black text-sm text-white">新しく始める（今のデータは控えに残す）</button></div>`);
+  },
+
+  async startNew(starterId, sure = false) {
+    if (this._startingLock || !Save.ready || this.mode !== 'title') return;
+    if (Save.current() && !sure) return this.askOverwrite(starterId);
     this._startingLock = true;
+    try { SFX.init(); } catch (e) {}
+    const ok = await Save.guardOrAsk();
     setTimeout(() => { this._startingLock = false; }, 600);
+    if (!ok) return;
+    if (sure) UI.closeModal();
 
     try {
-      SFX.init();
       SFX.levelUp();
       const validId = MONSTER_DB[starterId] ? starterId : 1;
       const starter = createMonsterInstance(validId, 5);
@@ -2899,6 +3163,8 @@ const Game = {
         found: {},
         tower: { best: 0, wins: 0 }
       };
+      const old = Save.parse(Save.current()); if (old) this.state.savedAt = old.savedAt || 0;
+      Save.claim();
       this.autoSave();
       this.enterOverworld(0);
       this.toast(`🎉 ${MONSTER_DB[validId].name}と冒険スタート！学習装置ON・オートセーブ有効！`);
@@ -2916,15 +3182,17 @@ const Game = {
     this._startingLock = true;
     setTimeout(() => { this._startingLock = false; }, 600);
 
+    const blank = this.state;
     try {
-      const raw = localStorage.getItem(SAVE_KEY);
+      const raw = Save.current();
       if (!raw) return;
-      SFX.init();
-      this.state = JSON.parse(raw);
-      Fusion.restore(this.state);   // 合体モンスターの種類を先に登録する
-      [...this.state.party, ...this.state.box].forEach(m => Mega.revert(m));   // バトル中に閉じた時の変異を戻す
-      this.state.party.forEach(m => recalcStats(m, false));
-      this.state.box.forEach(m => recalcStats(m, false));
+      try { SFX.init(); } catch (e) {}
+      const next = JSON.parse(raw);
+      if (typeof THREE === 'undefined') throw new Error('three.js が読み込めていません');
+      try { Fusion.restore(next); } catch (e) { console.warn(e); }   // 合体モンスターの種類を先に登録する
+      Save.repair(next);   // バトル中に閉じた時の変異もここで戻す
+      Save.lastAuto = Date.now(); Save.backup('auto', raw);
+      this.state = next;
       // 以前のセーブは、行ったことのある所とバッジから進める範囲を決める
       if (typeof this.state.unlocked !== 'number') this.state.unlocked = Math.min(9, Math.max(this.state.stageIdx || 0, this.state.badges.lastIndexOf(true) + 1));
       const S = this.state;
@@ -2932,26 +3200,32 @@ const Game = {
       if (!S.found) S.found = {};
       // 最後にいた場所から再開。立てない場所なら広場へ
       const p = S.pos && World.blocked(S.pos.x, S.pos.z) === null ? { x: S.pos.x, z: S.pos.z } : null;
+      Save.claim();
       this.enterOverworld(p ? World.regionAt(p.x, p.z) : S.stageIdx || 0, false, p);
-      this.toast('💾 オートセーブデータから冒険を再開しました！');
+      this.toast(S.lost ? `⚠️ 読めないモンスターが${S.lost.length}匹います。消さずに取ってあります` : Save.healed ? '🛟 消えかけたセーブを、控えから元に戻しました！' : '💾 オートセーブデータから冒険を再開しました！');
+      setTimeout(() => { if (this.mode === 'overworld') Save.remind(); }, 6000);
     } catch (e) {
-      this._startingLock = false;
+      console.error('continueGame error:', e);
+      this._startingLock = false; this.state = blank; this.mode = 'title'; Save.claimed = false;
+      this.loadFailed();
     }
   },
 
   autoSave() {
-    if (!this.state.started) return;
+    if (!this.state.started) return false;
     if (this.mode === 'overworld' && Overworld.region >= 0) { const P = Overworld.player.position; this.state.pos = { x: +P.x.toFixed(1), z: +P.z.toFixed(1) }; }
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(this.state));
+      if (!Save.write(this.state)) return false;
       const pill = document.getElementById('autosave-pill');
       if (pill) {
         pill.classList.remove('hidden');
         clearTimeout(this._saveTimer);
         this._saveTimer = setTimeout(() => pill.classList.add('hidden'), 1800);
       }
-    } catch (e) {}
+      return true;
+    } catch (e) { console.error(e); Save.warn(true); return false; }
   },
+  async manualSave() { const ok = this.autoSave() && await Save.writing; this.toast(ok ? '💾 レポートを保存しました！' : '⚠️ 保存できませんでした。ファイルに保存してください'); },
 
   enterOverworld(stageIdx, keepPosition = false, pos = null) {
     this.mode = 'overworld';
@@ -6186,21 +6460,15 @@ const UI = {
   exportSave() {
     Game.autoSave();
     const el = document.getElementById('save-code');
-    el.value = 'ETM1:' + btoa(unescape(encodeURIComponent(localStorage.getItem(SAVE_KEY) || '')));
+    el.value = Save.code(Save.current() || '');
     el.select();
     const done = () => Game.toast('コピーしました');
     try { navigator.clipboard.writeText(el.value).then(done, () => Game.toast('文字を長押ししてコピーしてください')); } catch (e) { Game.toast('文字を長押ししてコピーしてください'); }
   },
   importSave() {
-    let text, data;
-    try {
-      const raw = document.getElementById('save-code').value.replace(/\s/g, '');
-      if (!raw.startsWith('ETM1:')) throw 0;
-      text = decodeURIComponent(escape(atob(raw.slice(5)))); data = JSON.parse(text);
-      if (!Array.isArray(data.party) || !data.party.length) throw 0;
-    } catch (e) { return Game.toast('読み込めない文字です'); }
-    if (localStorage.getItem(SAVE_KEY) && !confirm('今のデータを上書きします。よろしいですか？')) return;
-    localStorage.setItem(SAVE_KEY, text); location.hash = ''; location.reload();
+    const text = Save.decode(document.getElementById('save-code').value);
+    if (!text) return Game.toast('読み込めない文字です');
+    Save.ask(text, '読み込んだデータ');
   },
 
   openSaveMenu() {
@@ -6208,11 +6476,16 @@ const UI = {
       <div class="space-y-4 p-2">
         <div class="bg-slate-900 p-4 rounded-2xl border border-emerald-500/50">
           <div class="font-black text-base text-emerald-300 mb-1">✅ オートセーブ機能は常時有効です</div>
-          <p class="text-xs text-slate-300">バトル終了・捕獲・アイテム使用・ショップ購入・エリア移動のたびに自動でブラウザへ保存されます。</p>
+          <p class="text-xs text-slate-300">バトル終了・捕獲・アイテム使用・ショップ購入・エリア移動、画面を閉じる時に自動で保存します。控えもこの端末に残します。</p>
         </div>
-        <button type="button" onclick="Game.autoSave(); Game.toast('💾 手動でもレポートを保存しました！');" class="big-btn w-full py-3.5 rounded-2xl bg-sky-600 font-black text-sm text-white">
+        <button type="button" onclick="Game.manualSave()" class="big-btn w-full py-3.5 rounded-2xl bg-sky-600 font-black text-sm text-white">
           💾 今すぐ手動でセーブする
         </button>
+        <div class="bg-slate-900 p-3 rounded-2xl border border-amber-400/60 space-y-2">
+          <p class="text-xs text-slate-200"><b class="text-amber-300">ファイルの控え：${Save.fileAge() < 0 ? 'まだありません' : Save.fileAge() === 0 ? '今日保存しました' : Save.fileAge() + '日前'}</b><br>ブラウザの履歴やデータを消した時や、長いあいだ開かなかった時は、端末の中の控えも一緒に消えることがあります。ときどきファイルにも残してください。</p>
+          <button type="button" onclick="Save.toFile()" class="big-btn w-full py-3 rounded-xl bg-amber-500 font-black text-sm text-slate-950">📄 ファイルに保存する</button>
+          <button type="button" onclick="Save.openBackups()" class="big-btn w-full py-3 rounded-xl bg-slate-700 font-black text-sm text-white">🛟 控え・ファイルから戻す</button>
+        </div>
         <button type="button" onclick="Move.give()" class="big-btn w-full py-4 rounded-2xl bg-emerald-600 font-black text-sm text-white">📤 別の端末へ送る（8文字を入れるだけ）</button>
         <button type="button" onclick="Move.take()" class="big-btn w-full py-3.5 rounded-2xl bg-amber-600 font-black text-sm text-white">📥 別の端末から受け取る</button>
         <details class="bg-slate-900 rounded-2xl p-3 border border-slate-700"><summary class="font-black text-sm text-white">うまくいかない時（文字をコピーする方法）</summary>
@@ -6220,7 +6493,7 @@ const UI = {
           <textarea id="save-code" rows="4" class="w-full rounded-xl bg-slate-950 border border-slate-600 p-2 text-[10px] text-white"></textarea>
           <div class="grid grid-cols-2 gap-2 mt-2"><button type="button" onclick="UI.exportSave()" class="big-btn py-3 rounded-xl bg-emerald-600 font-black text-xs text-white">書き出す</button><button type="button" onclick="UI.importSave()" class="big-btn py-3 rounded-xl bg-amber-600 font-black text-xs text-white">読み込む</button></div>
         </details>
-        <button type="button" onclick="localStorage.removeItem('${SAVE_KEY}'); location.reload();" class="big-btn w-full py-3 rounded-2xl bg-rose-900 border border-rose-500 font-black text-xs text-rose-200">
+        <button type="button" onclick="Save.confirmErase()" class="big-btn w-full py-3 rounded-2xl bg-rose-900 border border-rose-500 font-black text-xs text-rose-200">
           🗑️ セーブデータを消去して最初からやり直す
         </button>
       </div>
@@ -6233,7 +6506,7 @@ const UI = {
    中身は合言葉から作った鍵で暗号化。友達の姿の表示・交換・対戦を行う。
 ============================================================================ */
 const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
-const APP_VERSION = 8;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
+const APP_VERSION = 9;   // 公開のたびに 1 増やして etemon/version.txt と合わせる
 const rid = n => { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(v => a[v % a.length]).join(''); };
 const hexOf = u => [...u].map(v => v.toString(16).padStart(2, '0')).join('');
 // 友達から届いた文字は、画面に出す前に記号を取り除く
@@ -6996,7 +7269,7 @@ const Move = {
   async give() {
     this.stop();
     Game.autoSave();
-    const save = localStorage.getItem(SAVE_KEY); if (!save) return Game.toast('送るデータがありません');
+    const save = Save.current(); if (!save) return Game.toast('送るデータがありません');
     this.mode = 'give'; this.show('<p class="font-bold text-white py-6">準備しています…</p>');
     const net = this.net = this.link(), code = rid(8);
     try { await net.open('MOVE-' + code); } catch (e) { if (this.net !== net) return; this.stop(); return this.show('<p class="font-bold text-amber-300">つながりませんでした。通信を確かめて、もう一度試してください。</p>' + this.btn('Move.give()', 'もう一度', 'bg-emerald-600')); }
@@ -7044,19 +7317,22 @@ const Move = {
     ask(); this.timer = setInterval(ask, 3000);
   },
   arrived(text) {
-    let d; try { d = JSON.parse(text); if (!Array.isArray(d.party) || !d.party.length) throw 0; } catch (e) { return this.take('データを読めませんでした。もう一度試してください。'); }
+    const d = Save.parse(text); if (!d) return this.take('データを読めませんでした。もう一度試してください。');
     clearInterval(this.timer); this.data = text;
-    const lead = d.party[0], sp = MONSTER_DB[lead.speciesId], has = !!localStorage.getItem(SAVE_KEY);
+    const has = !!Save.current();
     this.show(`<p class="font-black text-white">データが届きました</p>
-      <div class="bg-slate-900 border border-emerald-400 rounded-2xl p-4 text-sm font-bold text-white">先頭：${sp ? sp.name : '合体モンスター'} Lv.${int(lead.level, 1, 100, 1)}<br>バッジ ${(Array.isArray(d.badges) ? d.badges : []).filter(Boolean).length}個 ｜ 手持ち ${d.party.length}匹 ｜ ボックス ${(Array.isArray(d.box) ? d.box : []).length}匹</div>
-      ${has ? '<p class="text-xs font-bold text-rose-300">この端末の今のデータは上書きされます。</p>' : ''}
+      <div class="bg-slate-900 border border-emerald-400 rounded-2xl p-4 text-sm font-bold text-white">${Save.sum(text)}</div>
+      ${has ? '<p class="text-xs font-bold text-rose-300">この端末の今のデータは、控えに残してから入れ替えます。</p>' : ''}
       ${this.btn('Move.apply()', 'このデータで遊ぶ', 'bg-emerald-600')}${this.btn('UI.closeModal()', 'やめる', 'bg-slate-700')}`);
   },
   async apply() {
     const net = this.net, text = this.data; if (!net || !text) return;
     this.data = null;
-    await net.send({ t: 'done' }); await new Promise(r => setTimeout(r, 400));
-    localStorage.setItem(SAVE_KEY, text); location.hash = ''; location.reload();
+    // 書き込めたことを確かめてから、送った側に「終わり」と伝える
+    if (!await Save.replace(text)) return this.take('この端末に保存できませんでした。今のデータはそのままです。');
+    try { await net.send({ t: 'done' }); } catch (e) {}
+    await new Promise(r => setTimeout(r, 400));
+    location.hash = ''; location.reload();
   }
 };
 
