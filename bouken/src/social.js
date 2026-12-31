@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT, PERM } from './data.js?v=8';
-import * as C from './core.js?v=8';
-import { isId } from './net.js?v=8';
+import { HEROES, LOOT, PERM } from './data.js?v=9';
+import * as C from './core.js?v=9';
+import { isId } from './net.js?v=9';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],

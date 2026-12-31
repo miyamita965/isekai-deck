@@ -1,5 +1,5 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, EVOLVE } from './data.js?v=8';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, EVOLVE } from './data.js?v=9';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 export const heroOf = id => HEROES.find(h => h.id === id);
 export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: GEAR.flatMap(() => RARE.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0) }, drops: [], junk: 0, last: now });

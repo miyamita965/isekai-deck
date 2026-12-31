@@ -5,7 +5,7 @@ import { broker } from '../tools/hub.mjs';
 import { createNet, identity, newKey } from '../src/net.js';
 import * as S from '../src/social.js';
 import * as C from '../src/core.js';
-import { decode, code } from '../src/store.js';
+import { pack, unpack } from '../src/store.js';
 const now = Date.UTC(2027, 0, 5), A = 'a'.repeat(20), B = 'b'.repeat(20), item = (s, t, r, l) => { const i = { i: s.uid++, t, r, l, a: 0, q: 5 }; s.bag.push(i); return i; };
 const pair = () => [A, B].map(id => ({ id, S: S.freshSocial(), s: Object.assign(C.fresh(now), { top: 20, best: 20, floor: 20 }) }));
 const post = (from, to, t = now) => S.receive(to.S, to.s, from.id, JSON.parse(JSON.stringify(S.letter(from.S, to.id))), t);
@@ -28,7 +28,7 @@ test('大型敵の得点とほうび', () => {
 });
 test('壊れた・不正な内容で止まらない', () => {
   const [a] = pair(); for (const x of [null, {}, { v: 1, n: [1, 1, 1] }, { v: 1, n: [1, 1, 1], p: [[0, 1e99, [9], 'x']], h: 'x' }, { v: 1, n: [1, 1, 1], p: [[4, 9, [0, 4, 9, 0, 0], 0]], r: 5, t0: [1] }]) { const c = S.readCamp(x, now); if (c) { S.campMight(c); assert.equal(c.party[0].w, null); } }
-  for (const m of [null, { v: 1, n: [0, 0, 0], g: [[1, 'x'], 5], of: [1, [1], 2], an: 'x', d: 'z', hi: [3, 99] }]) S.receive(a.S, a.s, B, m, now); assert.equal(a.s.bag.length, 0); assert.equal(decode('zzz', now), null); a.S.key = { d: 'x' }; const d = decode(code(a.s, a.S), now); assert.equal(d.s.top, 20); assert.equal(d.S.key.d, 'x');
+  for (const m of [null, { v: 1, n: [0, 0, 0], g: [[1, 'x'], 5], of: [1, [1], 2], an: 'x', d: 'z', hi: [3, 99] }]) S.receive(a.S, a.s, B, m, now); assert.equal(a.s.bag.length, 0); assert.equal(unpack({ s: 'zzz' }, now), null); a.S.key = { d: 'x' }; const d = unpack(pack(a.s, a.S), now); assert.equal(d.s.top, 20); assert.equal(d.S.key.d, 'x');
   for (let k = 0; k < 3; k++) assert.ok(S.campMight(S.npc(C.fresh(now), k, now)) > 0);
 });
 test('中継サーバーごしに、相手が不在でも姿と手紙が届く。1通の大きさも収まる', async () => {
