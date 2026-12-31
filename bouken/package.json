@@ -1,0 +1,17 @@
+{
+  "name": "bouken",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-force-exit test/*.test.js",
+    "start": "python3 -m http.server 8000"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "aedes": "^2.2.1",
+    "mqtt": "^5.10.1",
+    "ws": "^8.23.4"
+  }
+}

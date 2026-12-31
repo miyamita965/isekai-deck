@@ -1,0 +1,14 @@
+# 骸骨迷宮と宝の山
+
+仲間が骸骨と自動で戦い、宝が足もとに積み上がる放置ゲーム。組み立て作業なしで GitHub Pages から動きます。
+
+- `src/data.js` 仲間・装備・敵・宝・加護の一覧と数字
+- `src/core.js` 成長、装備、鍛冶、奉納、留守中の稼ぎ、保存データの検査
+- `src/battle.js` / `src/run.js` 戦いの動き / 迷宮の進み方・腕試し・大骸骨王（画面なしで動く）
+- `src/social.js` 人とのかかわり（ほめる、あいさつ、贈り物、助っ人、交換、腕試し、大骸骨王の合算）
+- `src/net.js` 公開の MQTT 中継サーバーを使った通信。内容は一団ごとの鍵で署名
+- `src/view.js` / `src/main.js` 3D表示 / 画面と操作
+
+試す: `npm install` のあと `npm test`、`npm start`。公開前に `sh tools/stamp.sh 版番号`。
+成績や品物は各自の端末で計算しています。改造したデータを完全には防げないため、受け取る品の強さと1日の回数に上限を設けています。
+素材: KayKit（Kay Lousberg、CC0）。`assets/KayKit-LICENSE.txt`
