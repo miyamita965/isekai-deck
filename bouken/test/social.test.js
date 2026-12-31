@@ -38,3 +38,8 @@ test('中継サーバーごしに、相手が不在でも姿と手紙が届く�
   await a.net.post(S.body(p.S, p.s)); await new Promise(r => setTimeout(r, 150)); assert.ok(a.net.known.get(a.me.id).raw.length < 1500); a.net.close(); const b = await mk(await newKey()); assert.ok(await until(() => b.camps[a.me.id])); assert.equal(b.camps[a.me.id].party.length, 3);
   const o = S.freshSocial(); S.cheer(o, a.me.id, now); await b.net.mail(a.me.id, S.letter(o, a.me.id)); await new Promise(r => setTimeout(r, 150)); b.net.close(); const a2 = await mk(ka); assert.ok(await until(() => a2.mail.length)); assert.equal(a2.mail[0].c, 1); a2.net.close(); await hub.stop();
 });
+test('古い版の記録は、名前と鍵だけ残して最初から。途中の交換も片づく', async () => {
+  const { parse } = await import('../src/store.js'), S0 = S.freshSocial(), s0 = { ...C.fresh(now), v: 1, gold: 1e9, top: 80, best: 80, hoard: C.fresh(now).hoard.map(() => 99) }; S0.key = { d: 'k' }; S0.on = true; S0.table = { i: 5, t: 0, r: 4, l: 50, a: 0, q: 1 }; S0.fame = 9; S0.escrow[A] = { q: 1, give: [0, 1, 2, 0, 0], want: [1, 1, 2, 0, 0], t: now, name: S0.name }; S0.out[A] = { os: 1, of: [1, [0, 1, 2, 0, 0], [1, 1, 2, 0, 0]] };
+  const o = parse(JSON.stringify({ s: s0, S: S0 }), now); assert.deepEqual([o.s.gold, o.s.top, C.hoardCount(o.s), o.S.table, o.S.fame, Object.keys(o.S.escrow).length], [0, 1, 0, null, 0, 0]); assert.equal(o.S.key.d, 'k'); assert.deepEqual(o.S.name, S0.name); assert.deepEqual(o.S.out[A].of, [2, 0, 0]);
+  const again = parse(JSON.stringify({ s: { ...o.s, gold: 7 }, S: o.S }), now); assert.equal(again.s.gold, 7); assert.ok(!again.old);
+});

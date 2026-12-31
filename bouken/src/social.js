@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT, PERM } from './data.js?v=4';
-import * as C from './core.js?v=4';
-import { isId } from './net.js?v=4';
+import { HEROES, LOOT, PERM } from './data.js?v=5';
+import * as C from './core.js?v=5';
+import { isId } from './net.js?v=5';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -30,6 +30,10 @@ export function cleanSocial(o) {
     offers: (Array.isArray(o.offers) ? o.offers : []).filter(x => x && isId(x.from) && okName(x.name) && unpack(x.give) && unpack(x.want)).slice(0, 12).map(x => ({ from: x.from, name: x.name, q: n(x.q), give: x.give, want: x.want })),
     helper: H.h && C.heroOf(H.h) && okName(H.name) ? { from: String(H.from).slice(0, 20), name: H.name, h: H.h, l: Math.max(1, n(H.l, 5000)), w: unpack(H.w && pack(H.w)), c: unpack(H.c && pack(H.c)), until: n(H.until, 1e14) } : null,
     log: (Array.isArray(o.log) ? o.log : []).filter(e => e && typeof e.k === 'string' && okName(e.name)).slice(0, 40).map(e => ({ id: isId(e.id) ? e.id : '', name: e.name, t: n(e.t, 1e14), k: e.k, x: typeof e.x === 'number' ? e.x : 0, i: Array.isArray(e.i) && unpack(e.i) ? e.i : 0 })) };
+}
+export function renew(S) { // 最初からやり直すとき。名前と鍵(つながり)だけ残し、品物・記録・途中の交換は片づける
+  for (const id in S.escrow) { const o = S.out[id]; if (o) o.of = [++o.os, 0, 0]; } for (const f of S.offers) { const o = S.out[f.from] ||= zero(); o.an = [f.q, 0]; }
+  return Object.assign(S, { escrow: {}, offers: [], table: null, helper: null, log: [], fame: 0 });
 }
 export function roll(S, now) { if (S.day !== day(now)) Object.assign(S, { day: day(now), used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0 }); if (S.helper && S.helper.until < now) S.helper = null; }
 

@@ -1,13 +1,13 @@
-import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS, PERM } from './data.js?v=4';
-import * as C from './core.js?v=4';
-import * as S from './social.js?v=4';
-import * as N from './net.js?v=4';
-import * as Store from './store.js?v=4';
-import { createRun, WAVES, CHOOSE } from './run.js?v=4';
-import { loadAssets, createView } from './view.js?v=4';
+import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS, PERM } from './data.js?v=5';
+import * as C from './core.js?v=5';
+import * as S from './social.js?v=5';
+import * as N from './net.js?v=5';
+import * as Store from './store.js?v=5';
+import { createRun, WAVES, CHOOSE } from './run.js?v=5';
+import { loadAssets, createView } from './view.js?v=5';
 const $ = id => document.getElementById(id), rand = Math.random, fmt = C.fmt, now = () => Date.now(), ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 保存できない端末でも遊べる */ } } };
-let { s, S: SO } = Store.load(now()) || { s: C.fresh(now()), S: S.freshSocial() }, tab = 'team', view, run, pics = {}, visit = null, dirty = true, net = null, posted = '', postAt = 0;
-const camps = new Map(), first = !ls.get('bouken.save.v1'); let mute = ls.get('bouken.mute') === '1';
+const loaded = Store.load(now()); let { s, S: SO } = loaded || { s: C.fresh(now()), S: S.freshSocial() }, tab = 'team', view, run, pics = {}, visit = null, dirty = true, net = null, posted = '', postAt = 0;
+const camps = new Map(), first = !loaded || loaded.old; let mute = ls.get('bouken.mute') === '1';
 
 // --- 音(その場で合成する短い音だけ)
 let AC, busy = 0; const beep = (f, t = .08, v = .05, type = 'triangle', to = f) => { if (mute || !AC || AC.currentTime < busy) return; busy = AC.currentTime + .03; const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.setValueAtTime(f, AC.currentTime); o.frequency.exponentialRampToValueAtTime(to, AC.currentTime + t); g.gain.setValueAtTime(v, AC.currentTime); g.gain.exponentialRampToValueAtTime(.0001, AC.currentTime + t); o.connect(g).connect(AC.destination); o.start(); o.stop(AC.currentTime + t); };
@@ -84,7 +84,7 @@ function itemSheet(uid) { const w = worn(uid), i = w ? s.on[w[0]][w[1]] : s.bag.
   open(`<h2 style="color:${RARE[i.r][1]}">${C.itemName(i)}</h2><div class="card" style="--c:#2b2233"><img src="${pic(i)}" alt=""><div class="m">${RARE[i.r][0]}の${GEAR[i.t].name}　${i.l}階の品<br><b>${i.t === 5 ? '体力' : '攻撃'} ×${C.power(i).toFixed(2)}</b><br>${a.txt} +${a.n}%</div></div>${w ? `<p>${C.heroOf(w[0]).name}が使っています。</p>` : `<h3>だれに付ける？</h3><div class="row">${HEROES.filter(h => h.join <= s.top && C.canWear(h.id, i)).map(h => { const d = C.power(i) / C.power(s.on[h.id]?.[i.t === 5 ? 'c' : 'w']) - 1; return `<button data-a="wear" data-v="${h.id}" data-i="${uid}">${h.name} <span style="color:${d > 0 ? 'var(--ok)' : '#ff9a8a'}">${d > 0 ? '+' : ''}${Math.round(d * 100)}%</span></button>`; }).join('') || `<small>使える仲間は、まだいません</small>`}</div><h3></h3><div class="row"><button data-a="lock" data-v="${uid}">${i.k ? '鍵を外す' : '鍵をかける'}</button>${SO.on ? `<button data-a="table" data-v="${uid}">交換台に出す</button>` : ''}<button data-a="sell" data-v="${uid}" ${i.k ? 'disabled' : ''}>売る（${fmt(C.sellPrice(i))}）</button></div>`}`); }
 const bagPick = (title, act, x) => open(`<h2>${title}</h2><div class="grid">${[...s.bag].filter(i => !i.k).sort((a, b) => C.power(b) - C.power(a)).map(i => itemBtn(i, act, 0, x)).join('')}</div>${s.bag.some(i => !i.k) ? '' : '<p>渡せる装備がありません。鍵をかけた物は出ません。</p>'}`);
 const sellable = r => s.bag.filter(i => i.r <= r && !i.k && !better(i));
-function settings() { const st = net?.status() || []; open(`<h2>設定</h2><div class="row"><button data-a="mute">音: ${mute ? 'なし' : 'あり'}</button></div><h3>拾った装備の自動売却</h3><div class="row">${['しない', '並', '良品以下', '希少以下'].map((t, i) => `<button data-a="junk" data-v="${i}" class="${s.junk === i ? 'gd' : ''}">${t}</button>`).join('')}</div><h3>引っ越しコード</h3><p class="sub">別の端末へ移すときに使います。一団の鍵が入っているので、人には見せないでください。同じ一団を2台で同時に使うと、記録がずれます。</p><textarea id="code" aria-label="引っ越しコード"></textarea><div class="row"><button data-a="export">コードを出す</button><button data-a="import">コードから移す</button></div>${SO.on ? `<h3>つながり</h3>${st.map(l => `<p class="sub">${l.ok ? '○' : '×'} ${l.name}　残っていた姿${l.kept}　直接届いた姿${l.live}</p>`).join('')}<div class="row"><button data-a="offline">つながりをやめて、姿を消す</button></div>` : ''}<h3>素材</h3><p class="sub">3Dモデル: KayKit（Kay Lousberg、CC0）</p>`); }
+function settings() { const st = net?.status() || []; open(`<h2>設定</h2><div class="row"><button data-a="mute">音: ${mute ? 'なし' : 'あり'}</button></div><h3>拾った装備の自動売却</h3><div class="row">${['しない', '並', '良品以下', '希少以下'].map((t, i) => `<button data-a="junk" data-v="${i}" class="${s.junk === i ? 'gd' : ''}">${t}</button>`).join('')}</div><h3>引っ越しコード</h3><p class="sub">別の端末へ移すときに使います。一団の鍵が入っているので、人には見せないでください。同じ一団を2台で同時に使うと、記録がずれます。</p><textarea id="code" aria-label="引っ越しコード"></textarea><div class="row"><button data-a="export">コードを出す</button><button data-a="import">コードから移す</button></div>${SO.on ? `<h3>つながり</h3>${st.map(l => `<p class="sub">${l.ok ? '○' : '×'} ${l.name}　残っていた姿${l.kept}　直接届いた姿${l.live}</p>`).join('')}<div class="row"><button data-a="offline">つながりをやめて、姿を消す</button></div>` : ''}<h3>記録を消す</h3><button data-a="reset">最初からやり直す</button><h3>素材</h3><p class="sub">3Dモデル: KayKit（Kay Lousberg、CC0）</p>`); }
 
 // --- 訪問
 const campOf = id => id.startsWith('npc') ? S.npc(s, +id[3], now()) : camps.get(id);
@@ -135,7 +135,8 @@ const act = {
   claim() { const r = S.claim(SO, s, S.raidTotal(SO, [...camps.values()]), rand); if (!r) return; r.loot.forEach((k, i) => view.show.loot({ t: { x: 0, z: -3 }, k, i })); sound.item(4); open(`<h2>ほうび</h2><p>金貨 +${fmt(r.g)}　宝 +${r.loot.length}個</p><div class="row" style="align-items:center">${itemBtn(r.i, 'none')}${line(r.i)}</div>`); },
   table(v) { S.putTable(SO, s, +v); S.dropOffers(SO).forEach(mail); close(); toast('交換台に出しました'); }, untable() { S.putTable(SO, s, 0); S.dropOffers(SO).forEach(mail); }, yes(v) { const r = S.answer(SO, s, v, true, now()); if (r) { mail(v); S.dropOffers(SO).forEach(mail); toast(`交換成立！ ${line(r.i)}`, 0, 4000); } }, no(v) { S.answer(SO, s, v, false, now()); mail(v); }, takeback(v) { if (S.takeBack(SO, s, v, now())) mail(v); },
   mute() { mute = !mute; ls.set('bouken.mute', mute ? '1' : '0'); settings(); }, junk(v) { s.junk = +v; settings(); }, export() { const t = $('code'); t.value = Store.code(s, SO); t.select(); navigator.clipboard?.writeText(t.value).then(() => toast('コピーしました'), () => {}); },
-  import() { const o = Store.decode($('code').value, now()); if (!o) return toast('コードが正しくありません', '#e2553d'); net?.close(); net = null; camps.clear(); s = o.s; SO = o.S; s.last = now(); run = makeRun(); close(); visit = null; $('back').style.display = 'none'; view.setHoard(s.hoard); view.setPlace(s.floor); skills(); offer(); if (SO.on) connect(); toast('移しました'); },
+  import() { const o = Store.decode($('code').value, now()); if (!o) return toast('コードが正しくありません', '#e2553d'); net?.close(); net = null; camps.clear(); s = o.s; SO = o.S; s.last = now(); begin(); if (SO.on) connect(); toast('移しました'); },
+  reset() { open(`<h2>最初からやり直しますか？</h2><p>宝・金貨・装備・Lv・階・星・恒常強化が、すべて消えます。元には戻せません。</p><p class="sub">一団の名前と、ほかの一団とのつながりは残ります。</p><div class="row"><button class="go" data-a="resetok">すべて消して始める</button><button data-a="close">やめる</button></div>`); }, resetok() { s = C.fresh(now()); S.renew(SO); begin(); for (const id in SO.out) mail(id); toast('最初から始めました'); },
   floor(v) { run.retreat(+v); offer(); close(); view.setPlace(s.floor, true); },
 };
 const twice = h => { if (s.lv[h] % C.DOUBLE === 0) banner(`${C.heroOf(h).name} 強さが2倍！`, '#ffd25a'); };
@@ -144,10 +145,12 @@ document.addEventListener('pointerdown', e => { const b = e.target.closest('[dat
 $('weak').onclick = () => run.battle.strike(); $('back').onclick = () => { home(); redraw(true); }; $('gear').onclick = settings; $('dlg').addEventListener('close', () => { });
 $('floor').onclick = () => { if (visit || run.mode !== 'dive') return; const L = []; for (let f = C.checkpoint(s.best); f > 0 && L.length < 12; f -= 5) L.push(f); open(`<h2>どの階から進む？</h2><p class="sub">深いほど宝も敵も強くなります。階を変えると、集めた加護はなくなります。</p><div class="row">${L.map(f => `<button data-a="floor" data-v="${f}">${f}階</button>`).join('')}</div><h3>今の加護</h3><p>${s.cards.length ? [...new Set(s.cards)].map(c => `<span class="tag">${BLESS.find(b => b.id === c).name}×${s.cards.filter(x => x === c).length}</span>`).join(' ') : 'まだありません。2階ごとに選べます。'}</p>`); };
 
+function begin() { run = makeRun(); if ($('dlg').open) close(); visit = null; $('back').style.display = 'none'; view.setHoard(s.hoard); view.setPlace(s.floor, true); skills(); offer(); tab = 'team'; } // 記録を入れかえた後の仕切り直し
 const makeRun = () => createRun(s, { on, rand, helper: () => SO.helper && SO.helper.until > now() ? { ...SO.helper } : null });
 async function start() {
   const A = await loadAssets(p => { $('lb').style.width = p * 100 + '%'; }); view = createView($('c'), A, $('fx')); view.fmt = fmt; pics = view.photos(); run = makeRun();
   const size = () => view.resize(0); new ResizeObserver(size).observe($('stage')); size(); view.setHoard(s.hoard); view.setPlace(s.floor); skills(); offer(); redraw(); hud(); $('load').remove(); awayGift();
+  if (loaded?.old) { save(); toast('遊び方が新しくなったので、最初から始まります', 0, 7000); }
   if (first) toast('仲間はまっすぐ進み、敵に会うと止まって戦います。落とした物は、なぞって拾いましょう', 0, 7000); if (SO.on) connect();
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let last = performance.now(), h = 0, r = 0, sv = 0, bad = 0;
   const frame = t => { requestAnimationFrame(frame); let dt = Math.min(0.25, (t - last) / 1000); last = t; const D = dt; try { while (dt > 0) { run.step(Math.min(dt, 0.05)); dt -= 0.05; } view.render(visit ? visit.battle : run.battle, Math.min(D, 0.1), { calm, drops: s.drops, hide: !!visit, zoom: !visit && run.battle.units.some(u => u.side && u.size > 1.3 && u.hp > 0) ? 1.2 : 1 }); if ((h += D) > 0.1) { h = 0; hud(); } if ((r += D) > 1.5) { r = 0; if (tab !== 'people' && !visit && !holding) redraw(); } if ((sv += D) > 8) { sv = 0; save(); if (net && now() - postAt > 6e4) post(); } } catch (e) { if (!bad++) console.error(e); } };
