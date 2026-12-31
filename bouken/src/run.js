@@ -1,7 +1,7 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, BLESS } from './data.js?v=6';
-import * as C from './core.js?v=6';
-import { createBattle } from './battle.js?v=6';
+import { FOES, BLESS, BOSSES } from './data.js?v=7';
+import * as C from './core.js?v=7';
+import { createBattle } from './battle.js?v=7';
 export const WAVES = 4, CHOOSE = 15, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0 }; let b, B, raidT = 0, age = 0, falls = 0;
@@ -9,19 +9,20 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   const roster = () => C.team(s, B, helper());
   const relay = (k, e) => { if (k === 'die' && e.t.side && run.mode === 'dive') drop(e); on(k, e); };
   function begin() { B = C.sumBless(s.cards); const old = b; run.battle = b = createBattle({ heroes: roster(), bless: B, on: relay, rand }); b.go = true; b.walk = C.perm(s, 'walk'); if (old?.go) b.finds = old.finds; run.phase = 'fight'; run.wave = 0; run.wait = 0.5; }
-  run.refresh = () => { if (run.mode !== 'dive') return; b.walk = C.perm(s, 'walk'); B = C.sumBless(s.cards); const t = roster(), now = b.units.filter(u => !u.side).map(u => u.id).join(); if (t.map(u => u.id).join() === now) b.restat(t); else run.swap = true; }; // 顔ぶれの変更は、次の群れの前に反映
+  run.refresh = () => { if (run.mode !== 'dive') return; b.walk = C.perm(s, 'walk'); B = C.sumBless(s.cards); const t = roster(), now = b.units.filter(u => !u.side && u.summon === undefined).map(u => u.id).join(); if (t.map(u => u.id).join() === now) b.restat(t); else run.swap = true; }; // 顔ぶれの変更は、次の群れの前に反映
   const isBoss = () => s.floor % 5 === 0 && run.wave === WAVES;
   function spawn() {
     if (run.swap) { run.swap = false; const w = run.wave; begin(); run.wave = w; }
     run.wave++; age = 0; const f = s.floor, hp = C.foeHp(f), atk = C.foeAtk(f), mk = (F, h, a, size = 1) => ({ ...F, hp: F.hp * hp * h, atk: F.atk * atk * a, size, crit: 0.03, gold: h });
-    const list = isBoss() ? [mk(FOES[3], 5.5, 1.6, 1.9), ...Array.from({ length: Math.min(3, 1 + Math.floor(f / 10)) }, () => mk(FOES[0], 0.7, 0.8))]
-      : Array.from({ length: Math.min(6, 2 + Math.floor(rand() * 2) + (f > 4) + (f > 9)) }, () => { const F = FOES[Math.min(3, f < 2 ? 0 : f < 4 ? Math.floor(rand() * 2) : Math.floor(rand() * 4))]; return mk(F, 1, 1); });
-    list.forEach((F, i) => b.meet(F, i, list.length)); if (rand() < 0.4) b.finds.push({ x: 9 + rand() * 4, chest: rand() < 0.45 }); on('wave', { boss: isBoss() });
+    const [bossId, bossName] = BOSSES[(f / 5 - 1) % (f < 15 ? 1 : BOSSES.length)] || BOSSES[0], general = FOES.find(F => F.id === bossId);
+    const list = isBoss() ? [{ ...mk(general, 5.5, 1.6, 1.9), hp: 2.2 * hp * 5.5, atk: 1.3 * atk * 1.6, spd: 0.7, range: general.range > 3 ? 5.5 : 1.7, move: 1.8 }, ...Array.from({ length: Math.min(3, 1 + Math.floor(f / 10)) }, () => mk(FOES[0], 0.7, 0.8))]
+      : Array.from({ length: Math.min(6, 2 + Math.floor(rand() * 2) + (f > 4) + (f > 9)) }, () => { const L = FOES.filter(F => (F.from || 0) <= f), F = L[f < 2 ? 0 : f < 4 ? Math.floor(rand() * 2) : Math.floor(rand() * L.length)]; return mk(F, 1, 1); });
+    list.forEach((F, i) => b.meet(F, i, list.length)); if (rand() < 0.4) b.finds.push({ x: 9 + rand() * 4, chest: rand() < 0.45 }); on('wave', { boss: isBoss() && bossName });
   }
   function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
   const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 荷車へ転がる
   function drop({ t, skill, by }) {
-    s.kills++; const g = Math.ceil(C.foeGold(s.floor) * t.gold * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
+    s.kills++; const g = Math.ceil(C.foeGold(s.floor) * t.gold * (t.rich || 1) * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
     const big = t.size > 1.3, n = (big ? 12 : 1 + (rand() < 0.35)) + (rand() < B.loot ? 1 : 0) + (by?.hero === 'shino' && skill ? 2 : 0); for (let i = 0; i < n; i++) loot(t, s.floor, i);
     if (big || rand() < 0.13 + B.loot * 0.1) gain(C.rollItem(s, s.floor, rand, big ? 0.1 : 0), t);
   }
@@ -56,6 +57,6 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     run.wait -= dt; if (run.wait > 0) return; const last = run.wave >= WAVES;
     if (b.foes <= (last || run.swap || run.wave === WAVES - 1 && s.floor % 5 === 0 ? 0 : 1)) { if (run.wave && B.regen) b.heal(B.regen); if (last) cleared(); else { spawn(); run.wait = 0.6 / b.walk; } } // 残り1体になったら、次の群れがもう見えてくる
   };
-  const sum = side => b.units.reduce((n, u) => n + (u.side === side ? u.hp / u.max : 0), 0);
+  const sum = side => b.units.reduce((n, u) => n + (u.side === side && u.summon === undefined ? u.hp / u.max : 0), 0);
   begin(); return run;
 }

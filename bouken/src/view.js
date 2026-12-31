@@ -3,14 +3,15 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=6';
+import { LOOT, RARE, PLACES, GEAR, HEROES, FOES } from './data.js?v=7';
 const CHARS = ['Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian', 'Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Warrior'];
+const TINTS = ['rogue_plum', ...new Set([...HEROES, ...FOES].flatMap(h => Object.values(h.look?.tint || {})))];
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 
 export async function loadAssets(onProgress) {
-  const L = new GLTFLoader(), A = { models: {}, props: {}, clips: {}, flat: {} }; L.register(p => { p.textureLoader = new THREE.TextureLoader(p.options.manager); return { name: 'img' }; });
-  const F = ['props', 'moves', ...CHARS]; let n = 0; const tick = () => onProgress(++n / (F.length + 1));
-  await Promise.all([...F.map(f => L.loadAsync(`assets/${f}.glb`).then(g => { A.models[f] = g; tick(); })), new THREE.TextureLoader().loadAsync('assets/rogue_plum.png').then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; A.plum = t; tick(); })]);
+  const L = new GLTFLoader(), A = { models: {}, props: {}, clips: {}, flat: {}, tint: {} }; L.register(p => { p.textureLoader = new THREE.TextureLoader(p.options.manager); return { name: 'img' }; });
+  const F = ['props', 'moves', ...CHARS]; let n = 0; const tick = () => onProgress(++n / (F.length + TINTS.length));
+  await Promise.all([...F.map(f => L.loadAsync(`assets/${f}.glb`).then(g => { A.models[f] = g; tick(); })), ...TINTS.map(n => new THREE.TextureLoader().loadAsync(`assets/${n}.png`).then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; A.tint[n] = t; tick(); }))]);
   for (const g of Object.values(A.models)) g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.material.roughness = 1; m.material.metalness = 0; } });
   for (const c of [...A.models.props.scene.children]) A.props[c.name] = c; for (const c of A.models.moves.animations) { A.clips[c.name] = c; const leg = t => /^(root|hips|.*(leg|foot|toe|knee|heel|IK).*)\./i.test(t.name); A.clips[c.name + '^'] = new THREE.AnimationClip(c.name + '^', c.duration, c.tracks.filter(t => !leg(t))); A.clips[c.name + '_'] = new THREE.AnimationClip(c.name + '_', c.duration, c.tracks.filter(leg)); } // ^ は上半身だけ、_ は足だけ
   A.models.props.scene.updateMatrixWorld(true);
@@ -63,12 +64,21 @@ export function createView(canvas, A, fxBox) {
   // --- 人と骸骨
   const people = new Map(), bar = new THREE.PlaneGeometry(1, 1), mats = { back: new THREE.MeshBasicMaterial({ color: 0x1b1420, depthTest: false }), ally: new THREE.MeshBasicMaterial({ color: 0x6fd06a, depthTest: false }), foe: new THREE.MeshBasicMaterial({ color: 0xe5533f, depthTest: false }) };
   function arm(P, slot, model, r) { const h = P.root.getObjectByName(slot); if (!h) return; const o = prop(model); if (r > 1) o.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); m.material.emissive = new THREE.Color(RARE[r][1]); m.material.emissiveIntensity = 0.22 + r * 0.07; } }); h.add(o); return o; }
+  // 部品の組み替え。どの人物も骨の名前が同じなので、別の人物の部品をそのまま着せられる
+  function dress(root, u) {
+    const L = u.look || {}, pre = n => n.startsWith('Skeleton') ? n : n.split('_')[0], own = pre(u.model), paint = (m, from) => { const t = u.tex === 'rogue_plum' ? 'rogue_plum' : L.tint?.[from]; if (t) m.material.map = A.tint[t]; };
+    root.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); paint(m, u.model); } }); for (const p of L.off || []) root.getObjectByName(own + '_' + p)?.removeFromParent();
+    for (const [from, part] of L.add || []) { const src = A.models[from].scene.getObjectByName(pre(from) + '_' + part); let m; if (src.isSkinnedMesh) { m = new THREE.SkinnedMesh(src.geometry, src.material.clone()); root.add(m); m.bind(new THREE.Skeleton(src.skeleton.bones.map(b => root.getObjectByName(b.name)), src.skeleton.boneInverses), src.bindMatrix); } else { m = src.clone(); m.material = src.material.clone(); root.getObjectByName(src.parent.name).add(m); } m.name = src.name; m.castShadow = m.receiveShadow = true; paint(m, from); }
+    for (const [n, bone, y, k, z] of L.prop || []) { const o = prop(n); o.position.set(0, y, z ? 0.05 : 0); o.rotation.x = -(z || 0); o.scale.setScalar(k); o.traverse(m => { if (m.isMesh) m.material = m.material.clone(); }); root.getObjectByName(bone).add(o); }
+    if (L.glow) for (const x of [-0.13, 0.13]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff6a3c })); e.name = 'Glow'; e.position.set(x, 0.36, 0.58); root.getObjectByName('head').add(e); }
+  }
+  const tall = u => u.model === 'Mage' && !u.look?.off?.includes('Hat');
   function makePerson(u) {
-    const g = new THREE.Group(), root = clone(A.models[u.model].scene), P = { g, root, mixer: new THREE.AnimationMixer(root), acts: {}, mats: [], flash: 0 }; g.add(root);
-    root.traverse(m => { if (m.isMesh) { m.material = m.material.clone(); if (u.tex === 'rogue_plum') m.material.map = A.plum; m.material.emissive = new THREE.Color(0xffffff); m.material.emissiveIntensity = 0; P.mats.push(m.material); m.frustumCulled = false; if (/Eyes/.test(m.name)) { m.material.emissive.set(u.size > 1.3 ? 0xff5030 : 0x7fe8ff); m.material.emissiveIntensity = 1; P.mats.pop(); } } });
-    if (u.weapon) P.w = arm(P, 'handslotr', u.weapon, u.shine || 0); if (u.hond) arm(P, 'handslotr', u.hond, 0); if (u.shield) arm(P, 'handslotl', u.shield, 0); if (u.hero === 'shino') arm(P, 'handslotl', u.weapon, u.shine || 0);
+    const g = new THREE.Group(), root = clone(A.models[u.model].scene), P = { g, root, mixer: new THREE.AnimationMixer(root), acts: {}, mats: [], flash: 0 }; g.add(root); dress(root, u);
+    root.traverse(m => { if (m.isMesh && m.name !== 'Glow') { m.material.emissive = new THREE.Color(0xffffff); m.material.emissiveIntensity = 0; P.mats.push(m.material); m.frustumCulled = false; if (/Eyes/.test(m.name)) { m.material.emissive.set(u.size > 1.3 ? 0xff5030 : 0x7fe8ff); m.material.emissiveIntensity = 1; P.mats.pop(); } } });
+    if (u.weapon) P.w = arm(P, 'handslotr', u.weapon, u.shine || 0); if (u.hond) arm(P, 'handslotr', u.hond, 0); if (u.shield) arm(P, 'handslotl', u.shield, 0); if (u.hero === 'shino' || u.hero === 'kinta') arm(P, 'handslotl', u.weapon, u.shine || 0);
     P.look = u.weapon + '|' + u.shield + '|' + u.shine;
-    P.hp = new THREE.Group(); const b = new THREE.Mesh(bar, mats.back), f = new THREE.Mesh(bar, u.side ? mats.foe : mats.ally); b.scale.set(1.1, 0.15, 1); f.scale.set(1.04, 0.09, 1); b.renderOrder = 8; f.renderOrder = 9; P.fill = f; P.hp.add(b, f); P.hp.position.y = u.model === 'Mage' ? 3 : 2.5; g.add(P.hp); g.scale.setScalar(u.size || 1); scene.add(g); return P;
+    P.hp = new THREE.Group(); const b = new THREE.Mesh(bar, mats.back), f = new THREE.Mesh(bar, u.side ? mats.foe : mats.ally); b.scale.set(1.1, 0.15, 1); f.scale.set(1.04, 0.09, 1); b.renderOrder = 8; f.renderOrder = 9; P.fill = f; P.hp.add(b, f); P.hp.position.y = tall(u) ? 3 : 2.5; g.add(P.hp); g.scale.setScalar(u.size || 1); scene.add(g); return P;
   }
   function pose1(P, u, dt, v = 0) {
     const back = u.side && v > 0, step = v > 0 && u.hp > 0 && !(u.birth > 0) && (!u.side || u.x < 2.4), anim = step && u.anim === 'Idle' ? 'Walking_A' : u.anim, half = u.hp > 0 && !(u.birth > 0) && !LOOP.has(anim) && !anim.includes('Spin'); // 歩きながら攻撃: 上半身は攻撃、足は歩き
@@ -76,7 +86,7 @@ export function createView(canvas, A, fxBox) {
     if (P.key !== key) { const nm = half ? anim + '^' : anim, c = A.clips[nm], a = P.acts[nm] ||= P.mixer.clipAction(c), o = P.now; if (!LOOP.has(anim)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.reset().setEffectiveWeight(1).setEffectiveTimeScale(u.anim.includes('Attack') || u.anim.includes('Shoot') ? Math.max(1, (u.rate || 1) * c.duration * 0.95) : u.anim.startsWith('Spawn') ? c.duration / 1.1 : 1); if (o && o !== a) { a.fadeIn(0.1); o.fadeOut(0.1); } a.play(); P.now = a; P.key = key; }
     if (P.key.startsWith('Walking_A')) P.now.setEffectiveTimeScale(u.side ? (step ? -0.8 : 1) : v > 1.5 ? 1.45 * v / 2.4 : 0.85); else if (P.key === 'Running_A') P.now.setEffectiveTimeScale(Math.max(1, v / 5));
     const legs = half ? (step ? 'Walking_A_' : 'Idle_') : ''; if (P.legs !== legs) { if (P.leg) P.leg.fadeOut(0.12); P.legs = legs; P.leg = legs ? P.acts[legs] ||= P.mixer.clipAction(A.clips[legs]) : null; if (P.leg) P.leg.reset().setEffectiveWeight(1).fadeIn(0.1).play(); } if (P.leg && step) P.leg.setEffectiveTimeScale(back ? -0.8 : 0.85);
-    P.mixer.update(dt); P.flash = Math.max(0, P.flash - dt * 6); for (const m of P.mats) { m.emissiveIntensity = P.flash * (u.size > 1.3 ? 0.1 : 0.2) + (u.guard > 0 ? 0.13 : 0); }
+    P.mixer.update(u.frozen > 0 && u.hp > 0 ? 0 : dt); P.flash = Math.max(0, P.flash - dt * 6); for (const m of P.mats) { m.emissiveIntensity = P.flash * (u.size > 1.3 ? 0.1 : 0.2) + (u.guard > 0 || u.ward > 0 ? 0.14 : 0) + (u.frozen > 0 ? 0.55 : 0); m.emissive.set(u.frozen > 0 ? 0x4fb8ff : u.ward > 0 ? 0xffd25a : 0xffffff); }
     P.hp.visible = u.hp > 0 && !(u.birth > 0) && u.bar !== false && u.max < 1e290; P.fill.scale.x = Math.max(0.001, 1.04 * u.hp / u.max); P.fill.position.x = -0.52 * (1 - u.hp / u.max); P.hp.quaternion.copy(P.g.quaternion).invert().multiply(cam.quaternion);
     if (u.hp <= 0 && u.side) { P.gone = (P.gone || 0) + dt; if (P.gone > 1.1) P.g.position.y = -(P.gone - 1.1) * 1.6; P.g.visible = P.gone < 2.2; }
   }
@@ -88,12 +98,12 @@ export function createView(canvas, A, fxBox) {
   const glow = (c, o = 0.9) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, side: THREE.DoubleSide, depthWrite: false });
   function add(g, c, t, f, o) { const m = new THREE.Mesh(g, glow(c, o)); scene.add(m); fx.push({ m, t: 0, T: t, f }); f(m, 0); return m; }
   const ring = (x, z, r, c, t = 0.45) => add(ringG, c, t, (m, k) => { m.rotation.x = -Math.PI / 2; m.position.set(x, 0.15, z); m.scale.setScalar(0.3 + r * k); m.material.opacity = 1 - k; });
-  let shake = 0; const TONE = { bard: 0x9fd0ff, gareth: 0xffe28a, leaf: 0x9ff0a8, mira: 0xff8a3a, shino: 0xff6f9f };
+  let shake = 0; const TONE = { bard: 0x9fd0ff, gareth: 0xffe28a, leaf: 0x9ff0a8, mira: 0xff8a3a, shino: 0xff6f9f, hana: 0x8dffb0, kuma: 0xffc04a, hone: 0x9ff0d0, koto: 0x9fe0ff, tetsu: 0xc9a4ff, kinta: 0xffd25a, sera: 0xfff0a8 };
   const show = {
     hit({ a, t, d, crit, skill }) { const P = people.get(t); if (P) P.flash = 1; spark(t.x, 1.1 * (t.size || 1), t.z, t.side ? 0xffe2a0 : 0xff7a6a, crit ? 9 : 3); if (crit && skill) shake = Math.max(shake, 0.12); num(t, d, crit, t.side); },
     die({ t }) { spark(t.x, 1, t.z, t.side ? 0xf3ead6 : 0xffffff, 12, 4); if (t.size > 1.3) { shake = 0.4; ring(t.x, t.z, 5, 0xffd25a, 0.8); } },
-    skill({ u, x, z, r }) { ring(x, z, r, TONE[u.hero]); ring(x, z, r * 0.7, 0xffffff, 0.3); spark(u.x, 1.6, u.z, TONE[u.hero], 14, 4); shake = Math.max(shake, 0.08); },
-    shot(s) { const meteor = s.kind === 'meteor', T = s.full, m = add(meteor ? ballG : s.kind === 'arrow' ? boltG : ballG, meteor ? 0xff8a3a : s.kind === 'arrow' ? 0xffe9b0 : 0x9fdcff, T, (o, k) => { if (meteor) { o.position.set(s.x - 3 * (1 - k), 9 * (1 - k) + 0.4, s.z - 1 * (1 - k)); o.scale.setScalar(0.5); return; } const dx = s.t.x - s.x, dz = s.t.z - s.z; o.position.set(s.x + dx * k, 1.1 + Math.sin(k * 3.14) * 0.35, s.z + dz * k); if (s.kind === 'arrow') o.rotation.y = Math.atan2(dx, dz); else o.scale.setScalar(0.17); }); void m; },
+    skill({ u, x, z, r, slash, coins }) { if (slash) add(boltG, 0xe6d4ff, 0.35, (m, k) => { m.position.set(x, 1, u.z); m.rotation.y = Math.PI / 2; m.scale.set(1.5, 12 * (1 - k), 9); m.material.opacity = 1 - k; }); for (const [a, c] of coins || []) spark(a, 3, c, 0xffd25a, 16, 2); ring(x, z, r, TONE[u.hero]); ring(x, z, r * 0.7, 0xffffff, 0.3); spark(u.x, 1.6, u.z, TONE[u.hero], 14, 4); shake = Math.max(shake, 0.08); },
+    shot(s) { if (s.kind === 'axe') { const o = prop('axe_1handed'); scene.add(o); o.scale.setScalar(0.8); fx.push({ m: o, t: 0, T: s.full, keep: 1, f: (m, k) => { m.position.set(s.x + (s.t.x - s.x) * k, 1 + Math.sin(k * 3.14) * 0.9, s.z + (s.t.z - s.z) * k); m.rotation.set(0, Math.PI / 2, -k * 13); } }); return; } const meteor = s.kind === 'meteor', T = s.full, m = add(meteor ? ballG : s.kind === 'arrow' ? boltG : ballG, meteor ? 0xff8a3a : s.kind === 'arrow' ? 0xffe9b0 : 0x9fdcff, T, (o, k) => { if (meteor) { o.position.set(s.x - 3 * (1 - k), 9 * (1 - k) + 0.4, s.z - 1 * (1 - k)); o.scale.setScalar(0.5); return; } const dx = s.t.x - s.x, dz = s.t.z - s.z; o.position.set(s.x + dx * k, 1.1 + Math.sin(k * 3.14) * 0.35, s.z + dz * k); if (s.kind === 'arrow') o.rotation.y = Math.atan2(dx, dz); else o.scale.setScalar(0.17); }); void m; },
     blast(s) { ring(s.x, s.z, s.r, 0xff8a3a, 0.6); add(ballG, 0xffc06a, 0.35, (m, k) => { m.position.set(s.x, 0.4, s.z); m.scale.setScalar(0.4 + s.r * 0.8 * k); m.material.opacity = 0.8 * (1 - k); }); spark(s.x, 0.6, s.z, 0xff9a4a, 26, 6); shake = 0.3; },
     arc({ t, n }) { spark(n.x, 1.2, n.z, 0x9fdcff, 6); void t; }, break() { shake = 0.5; }, floor() { ring(-3, -2.7, 4, 0xffe28a, 0.8); },
     loot({ t, k, i }) { loot(k, t, i); },
@@ -115,7 +125,7 @@ export function createView(canvas, A, fxBox) {
   function photos() { // 装備・宝・仲間の小さな絵
     const S = 128, r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }), s = new THREE.Scene(), c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 60), out = {}; r.setSize(S, S); s.add(new THREE.HemisphereLight(0xfff6e6, 0x9a8090, 2.6)); const l = new THREE.DirectionalLight(0xffffff, 2.2); l.position.set(3, 6, 6); s.add(l);
     for (const n of new Set([...GEAR.flatMap(g => g.models), ...LOOT.map(l => l.m)])) { const o = prop(n), b = new THREE.Sphere(); if (/sword|axe|Axe|Blade|dagger|staff|Staff|wand/.test(n) && n !== 'sword_shield_gold') o.rotation.z = -0.7; s.add(o); new THREE.Box3().setFromObject(o).getBoundingSphere(b); c.zoom = 1.06 / b.radius; c.updateProjectionMatrix(); c.position.copy(b.center).add(V.set(4, 6, 14)); c.lookAt(b.center); r.render(s, c); s.remove(o); out[n] = r.domElement.toDataURL(); }
-    for (const h of [...HEROES, { id: 'king', model: 'Skeleton_Warrior', size: 1.9 }]) { const P = makePerson({ ...h, size: 1, side: 0 }); scene.remove(P.g); P.hp.visible = false; s.add(P.g); P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.4); P.g.rotation.y = 0.25; const m = h.model === 'Mage', y = m ? 1.85 : 1.6; c.zoom = m ? 0.8 : 1.05; c.updateProjectionMatrix(); c.position.set(1.5, y + 1, 8); c.lookAt(0, y, 0); r.render(s, c); s.remove(P.g); out[h.id] = r.domElement.toDataURL(); }
+    for (const h of [...HEROES, { id: 'king', model: 'Skeleton_Warrior', size: 1.9 }]) { const P = makePerson({ ...h, size: 1, side: 0 }); scene.remove(P.g); P.hp.visible = false; s.add(P.g); P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.4); P.g.rotation.y = 0.25; const m = tall(h), y = m ? 1.85 : 1.6; c.zoom = m ? 0.8 : 1.05; c.updateProjectionMatrix(); c.position.set(1.5, y + 1, 8); c.lookAt(0, y, 0); r.render(s, c); s.remove(P.g); out[h.id] = r.domElement.toDataURL(); }
     r.dispose(); r.forceContextLoss(); return out;
   }
   // 道ばたの宝箱とたる
@@ -142,5 +152,6 @@ export function createView(canvas, A, fxBox) {
     fx.push({ m: T.g, t: 0, T: d.k === 'i' ? 0.75 : 0.5, keep: 1, f: (m, k) => { const e = k * k * (3 - 2 * k); P1.set(px / W * 2 - 1, 1 - py / H * 2, 0.5).unproject(cam).sub(cam.position).normalize().multiplyScalar(dist * zoom * 0.5).add(cam.position); P0.set(x, y + Math.sin(Math.min(1, k * 2) * Math.PI / 2) * 0.9, z).lerp(P1, e); m.position.copy(P0); m.rotation.set(0, r0 + e * 11, e * 0.6); m.scale.setScalar(big * (1 + Math.sin(k * Math.PI) * 0.35) * (1 - e * 0.68)); if (k >= 1 && !end) { end = 1; done?.(); } } });
   }
   let seenB = null, seenS = 0;
-  const view = { render, resize, setHoard, setPlace, show, photos, touch, take, screen, fmt: n => Math.round(n) }; return view;
+  const lineup = list => list.map((u, i) => { const P = makePerson({ ...u, side: 0, size: 1 }); P.g.position.set((i % 6 - 2.5) * 1.75, 0, -3.6 + Math.floor(i / 6) * 3.1); P.hp.visible = false; P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.3); return P; }); // 見た目の確認用
+  const view = { lineup, render, resize, setHoard, setPlace, show, photos, touch, take, screen, fmt: n => Math.round(n) }; return view;
 }

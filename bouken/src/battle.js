@@ -12,11 +12,11 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
   b.foe = (st, i, n) => add(st, 1, st.size > 1.3 ? 2.6 : 1.3 + rand() * 3, st.size > 1.3 ? -2.8 : B0.z0 + (i + 0.5) / n * (B0.z1 - B0.z0), { birth: 1.1, anim: 'Spawn_Ground_Skeletons' });
   b.rival = (st, i) => add(st, 1, st.range > 3 ? 4 : 2.4, -3.7 + i * 0.95);
   b.clear = () => { b.units = b.units.filter(u => u.side === 0); b.shots = []; };
-  b.heal = f => { for (const u of b.units) if (u.side === 0) { if (u.hp <= 0) { u.hp = 0; u.anim = 'Idle'; u.dead = 0; u.x = Math.max(u.x, -6.5); } u.hp = Math.min(u.max, u.hp + u.max * f); } };
+  b.heal = f => { for (const u of b.units) if (u.side === 0 && !(u.summon && u.hp <= 0)) { if (u.hp <= 0) { u.hp = 0; u.anim = 'Idle'; u.dead = 0; u.x = Math.max(u.x, -6.5); } u.hp = Math.min(u.max, u.hp + u.max * f); } };
   b.restat = list => { for (const n of list) { const u = b.units.find(u => u.side === 0 && u.id === n.id); if (u) { const f = u.hp / u.max; Object.assign(u, n, { max: n.hp, hp: n.hp * f }); } } };
 
   function hurt(a, t, dmg, o = {}) {
-    if (t.hp <= 0 || t.birth > 0) return; const crit = !o.flat && rand() < (a.crit || 0); let d = dmg * (crit ? 2 : 1) * (0.9 + rand() * 0.2); if (t.guard > 0) d *= 0.45; if (t.side && b.broken > 0) d *= 2;
+    if (t.hp <= 0 || t.birth > 0) return; const crit = !o.flat && rand() < (a.crit || 0); let d = dmg * (crit ? 2 : 1) * (0.9 + rand() * 0.2); if (t.guard > 0) d *= 0.45; if (t.side && b.broken > 0) d *= 2; if (t.ward > 0) { const k = Math.min(t.ward, d); t.ward -= k; d -= k; }
     t.hp -= d; if (a.side === 0) b.dealt += d; if (a.leech && a.hp > 0) a.hp = Math.min(a.max, a.hp + d * a.leech); on('hit', { a, t, d, crit, skill: o.skill });
     if (t.hold <= 0 && t.size < 1.3 && rand() < 0.35) { t.anim = 'Hit_A'; t.hold = 0.25; }
     if (t.side === 0 && bless?.thorn && !o.flat) hurt(t, a, d * bless.thorn, { flat: 1 });
@@ -24,13 +24,20 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
     if (t.hp <= 0) { t.hp = 0; t.dead = b.t; t.anim = t.side && !t.hero ? 'Death_C_Skeletons' : 'Death_A'; on('die', { t, by: a, skill: o.skill }); if (t.side && bless?.boom && a.side === 0) for (const n of alive(1)) if (dist(n, t) < 2) hurt(a, n, t.max * 0.25 * bless.boom, { flat: 1 }); }
   }
   function cast(u) {
-    const E = alive(1 - u.side).filter(e => e.birth <= 0 && e.x < 5.4); if (!E.length && u.hero !== 'gareth') return false; u.cd = u.cdMax; u.ready = 0; u.hold = 0.9;
+    const E = alive(1 - u.side).filter(e => e.birth <= 0 && e.x < 5.4); if (!E.length && u.hero !== 'gareth' && u.hero !== 'hana') return false; u.cd = u.cdMax; u.ready = 0; u.hold = 0.9;
     const s = { u, x: u.x, z: u.z, r: 2.6 };
     if (u.hero === 'bard') { u.anim = '2H_Melee_Attack_Spin'; for (const e of E) if (dist(u, e) < 2.8 + e.size * 0.4) hurt(u, e, u.atk * 2.4, { skill: 1 }); }
     if (u.hero === 'gareth') { u.anim = 'Cheer'; s.r = 5; for (const m of alive(u.side)) { m.hp = Math.min(m.max, m.hp + m.max * 0.28); m.guard = 4; } }
     if (u.hero === 'leaf') { u.anim = '2H_Ranged_Shooting'; for (let i = 0; i < 8; i++) shoot(u, E[i % E.length], u.atk * 0.75, 'arrow', i * 0.07, 1); }
     if (u.hero === 'mira') { u.anim = 'Spellcast_Shoot'; const c = E.map(e => [E.filter(q => dist(q, e) < 2.3).length, e]).sort((p, q) => q[0] - p[0])[0][1]; s.x = c.x; s.z = c.z; b.shots.push({ kind: 'meteor', a: u, x: c.x, z: c.z, wait: 0, left: 0.55, d: u.atk * 3.1, r: 2.4 }); }
     if (u.hero === 'shino') { const e = E.sort((p, q) => q.hp - p.hp)[0]; u.x = clampX(e.x + (u.side ? -1 : 1) * 1.1 * e.size); u.z = e.z; u.ry = Math.atan2(e.x - u.x, 0.01); u.anim = 'Dualwield_Melee_Attack_Chop'; s.x = e.x; s.z = e.z; s.r = 1.2; hurt(u, e, u.atk * 5.2, { skill: 1 }); }
+    if (u.hero === 'hana') { u.anim = 'Spellcast_Shoot'; s.r = 5; for (const m of b.units) if (m.side === u.side && !(m.summon && m.hp <= 0)) { if (m.hp <= 0) { m.dead = 0; m.anim = 'Idle'; m.x = Math.max(m.x, -4.4); m.hold = 0; } m.hp = Math.min(m.max, m.hp + m.max * 0.45); } }
+    if (u.hero === 'kuma') { u.anim = '1H_Melee_Attack_Chop'; for (let i = 0; i < 12; i++) shoot(u, E[Math.floor(rand() * E.length)], u.atk * 0.65, 'axe', i * 0.06, 1); }
+    if (u.hero === 'hone') { u.anim = 'Cheer'; s.r = 1.8; for (const z of [-0.8, 0.8]) add({ id: 'bone', name: '骨の仲間', model: 'Skeleton_Minion', look: u.look, hond: 'Skeleton_Blade', hp: u.max * 0.6, atk: u.atk * 0.8, spd: 1.1, range: 1.4, move: 3.6, crit: 0.05 }, u.side, clampX(u.x + (u.side ? -0.9 : 0.9)), Math.max(B0.z0, Math.min(B0.z1, u.z + z)), { summon: 14, birth: 0.9, anim: 'Spawn_Ground_Skeletons', size: 0.85, hx: -1, hz: Math.max(B0.z0, Math.min(B0.z1, u.z + z)) }); }
+    if (u.hero === 'koto') { u.anim = 'Spellcast_Shoot'; s.x = E[0].x; s.z = E[0].z; s.r = 4; for (const e of E) { e.frozen = e.size > 1.3 ? 1.5 : 3; hurt(u, e, u.atk * 1.7, { skill: 1 }); } }
+    if (u.hero === 'tetsu') { u.anim = 'Dualwield_Melee_Attack_Chop'; const f = u.side ? -1 : 1; s.x = u.x + f * 3; s.slash = 1; for (const e of E) if ((e.x - u.x) * f > -0.8 && (e.x - u.x) * f < 7 && Math.abs(e.z - u.z) < 1.5 + e.size * 0.4) hurt(u, e, u.atk * 3.6, { skill: 1 }); }
+    if (u.hero === 'kinta') { u.anim = 'Dualwield_Melee_Attack_Chop'; s.x = E[0].x; s.z = E[0].z; s.coins = E.map(e => [e.x, e.z]); for (const e of E) { e.rich = 5; hurt(u, e, u.atk * 1.7, { skill: 1 }); } }
+    if (u.hero === 'sera') { u.anim = 'Cheer'; s.r = 5; for (const m of alive(u.side)) m.ward = m.max * 0.4; }
     on('skill', s); return true;
   }
   b.cast = heroId => { const u = b.units.find(u => u.side === 0 && u.id === heroId); if (!u || u.hp <= 0 || u.cd > 0) return false; return cast(u); };
@@ -45,16 +52,17 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
     if (b.go) b.units = b.units.filter(u => !u.side || u.hp > 0 || b.t - u.dead < 2.4);
     for (const s of [...b.shots]) { if (s.wait > 0) { s.wait -= dt; continue; } if (!s.sent) { s.sent = 1; s.full = s.left; on('shot', s); } if ((s.left -= dt) > 0) continue; b.shots.splice(b.shots.indexOf(s), 1);
       if (s.kind === 'meteor') { on('blast', s); for (const e of alive(1 - s.a.side)) if (Math.hypot(e.x - s.x, e.z - s.z) < s.r) hurt(s.a, e, s.d, { skill: 1 }); } else hurt(s.a, s.t, s.d, { skill: s.skill }); }
+    if (b.units.some(u => u.summon !== undefined && u.hp <= 0 && b.t - u.dead > 1.5)) b.units = b.units.filter(u => !(u.summon !== undefined && u.hp <= 0 && b.t - u.dead > 1.5));
     for (const u of b.units) {
-      u.animT += dt; if (u.hp <= 0) continue; if (u.birth > 0) { u.birth -= dt; continue; } u.guard = Math.max(0, u.guard - dt); u.cool -= dt;
-      if (u.cdMax) { u.cd = Math.max(0, u.cd - dt); if (!u.cd) { u.ready += dt; if (u.ready > (u.side || u.helper ? 0.3 : 3.5) && alive(1 - u.side).some(e => e.birth <= 0 && e.x < 4.6) && !(u.hero === 'gareth' && !alive(u.side).some(m => m.hp < m.max * 0.75))) cast(u); } } // 触らなくても少し待てば出る
-      if (u.hold > 0) { u.hold -= dt; if (u.swing && (u.swing.w -= dt) <= 0) { const w = u.swing; u.swing = null; if (u.range > 3) shoot(u, w.t, u.atk, u.hero === 'leaf' ? 'arrow' : 'orb'); else hurt(u, w.t, u.atk); } continue; }
+      u.animT += dt; if (u.hp <= 0) continue; if (u.birth > 0) { u.birth -= dt; continue; } u.guard = Math.max(0, u.guard - dt); if (u.summon && (u.summon -= dt) <= 0) { u.hp = 0; u.dead = b.t; u.anim = 'Death_C_Skeletons'; continue; } if (u.frozen > 0) { u.frozen -= dt; continue; } u.cool -= dt;
+      if (u.cdMax) { u.cd = Math.max(0, u.cd - dt); if (!u.cd) { u.ready += dt; if (u.ready > (u.side || u.helper ? 0.3 : 3.5) && alive(1 - u.side).some(e => e.birth <= 0 && e.x < 4.6) && !((u.hero === 'gareth' || u.hero === 'hana') && b.units.every(m => m.side !== u.side || m.summon || m.hp > 0) && !alive(u.side).some(m => m.hp < m.max * 0.75))) cast(u); } } // 触らなくても少し待てば出る
+      if (u.hold > 0) { u.hold -= dt; if (u.swing && (u.swing.w -= dt) <= 0) { const w = u.swing; u.swing = null; if (u.range > 3) shoot(u, w.t, u.atk, u.hero === 'leaf' || u.id === 'archer' ? 'arrow' : u.hero === 'kuma' ? 'axe' : 'orb'); else hurt(u, w.t, u.atk); } continue; }
       let e = near(u, 1 - u.side); if (b.go && !u.side && e && e.x > SIGHT) e = null;
       if (!e) { if (!b.go || u.side) { u.anim = 'Idle'; continue; } const hx = u.hx - u.x, hz = u.hz - u.z, k = Math.min(1, dt * 1.6); u.x += Math.max(-WALK * b.walk * dt, Math.min(1.6 * b.walk * dt, hx)); u.z += hz * k; u.ry += Math.atan2(Math.sin(Math.PI / 2 - u.ry), Math.cos(Math.PI / 2 - u.ry)) * Math.min(1, dt * 8); u.anim = hx > 0.5 || b.v > 3.9 ? 'Running_A' : b.v ? 'Walking_A' : 'Idle'; continue; } // 隊列へ戻りながら歩く
       const dx = e.x - u.x, dz = e.z - u.z, d = Math.hypot(dx, dz) || 0.01, want = Math.atan2(dx, dz); u.ry += Math.atan2(Math.sin(want - u.ry), Math.cos(want - u.ry)) * Math.min(1, dt * 12);
       const reach = u.range + (e.size - 1) * 0.5 + (u.size - 1) * 0.7;
       if (d > reach) { u.anim = u.move > 2.5 ? 'Running_A' : 'Walking_A'; let vx = dx / d, vz = dz / d; for (const o of b.units) if (o !== u && o.hp > 0) { const r = dist(u, o); if (r < 0.95 && r > 0.01) { vx += (u.x - o.x) / r * (0.95 - r) * 2; vz += (u.z - o.z) / r * (0.95 - r) * 2; } } u.x = Math.max(-B0.x, u.x + vx * u.move * dt); if (!u.side) u.x = Math.min(B0.x, u.x); u.z = Math.max(B0.z0, Math.min(B0.z1, u.z + vz * u.move * dt)); }
-      else if (u.cool <= 0 && e.birth <= 0) { const T = 1 / u.spd; u.cool = T; u.hold = Math.min(0.75, T * 0.9); u.swing = { w: u.hold * 0.45, t: e }; u.animT = 0; u.n = (u.n || 0) + 1; u.anim = u.range > 3 ? (u.hero === 'leaf' ? '2H_Ranged_Shoot' : 'Spellcast_Shoot') : u.hero === 'shino' ? '1H_Melee_Attack_Stab' : u.n % 2 ? '1H_Melee_Attack_Chop' : '1H_Melee_Attack_Slice_Diagonal'; u.rate = 0.75 / u.hold; }
+      else if (u.cool <= 0 && e.birth <= 0) { const T = 1 / u.spd; u.cool = T; u.hold = Math.min(0.75, T * 0.9); u.swing = { w: u.hold * 0.45, t: e }; u.animT = 0; u.n = (u.n || 0) + 1; u.anim = u.range > 3 && u.hero !== 'kuma' ? (u.hero === 'leaf' || u.id === 'archer' ? '2H_Ranged_Shoot' : 'Spellcast_Shoot') : u.hero === 'shino' || u.hero === 'kinta' ? '1H_Melee_Attack_Stab' : u.n % 2 ? '1H_Melee_Attack_Chop' : '1H_Melee_Attack_Slice_Diagonal'; u.rate = 0.75 / u.hold; }
       else u.anim = 'Idle';
     }
     b.foes = alive(1).length; b.mates = alive(0).length;

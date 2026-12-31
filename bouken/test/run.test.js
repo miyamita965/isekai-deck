@@ -37,3 +37,8 @@ test('拾うまで手に入らず、放っておいてもなくならない', ()
   const v = s.drops.filter(d => d.k === 'g').reduce((a, d) => a + d.v, 0), t = s.drops.filter(d => d.k === 't').reduce((a, d) => a + d.n, 0), c = C.clean(JSON.parse(JSON.stringify(s)), 1); assert.equal(c.drops.length, s.drops.length); assert.ok(C.clean({ ...s, drops: [1, null, { k: 't', i: 99 }, { k: 'g', v: 'x' }, { k: 'i', i: {} }] }, 1));
   for (const d of [...s.drops]) { C.collect(s, d); C.collect(s, d); } assert.ok(Math.abs(s.gold - v) < 1); assert.equal(C.hoardCount(s), t); assert.equal(s.drops.length, 0); assert.ok(v > 100 && t > 100);
 });
+test('全員の必殺技が使え、強さが偏りすぎない', () => {
+  const out = []; for (const h of HEROES) { const s = C.fresh(0), r = seeded(11); s.top = 90; s.best = s.floor = 18; s.party = [h.id, ...['bard', 'leaf', 'mira'].filter(x => x !== h.id).slice(0, 2)]; for (const k in s.lv) s.lv[k] = 40; let cast = 0; const run = createRun(s, { rand: r, on: (k, e) => { if (k === 'skill' && e.u.id === h.id) cast++; } });
+    for (let i = 0; i < 4800; i++) { run.step(0.05); if (i % 10 === 0) for (const p of s.party) run.cast(p); } const k = s.kills; assert.ok(cast > 3, h.id + cast); assert.ok(run.battle.units.length < 25 && run.battle.units.every(u => Number.isFinite(u.x + u.z + u.hp))); out.push([h.name, s.best, k, cast]); }
+  console.log('4分の成績(階/撃破/必殺) ' + out.map(o => o.join(' ')).join(' | ')); const f = out.map(o => o[1]); assert.ok(Math.max(...f) - Math.min(...f) < 14);
+});

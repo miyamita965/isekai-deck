@@ -1,10 +1,10 @@
-import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS, PERM } from './data.js?v=6';
-import * as C from './core.js?v=6';
-import * as S from './social.js?v=6';
-import * as N from './net.js?v=6';
-import * as Store from './store.js?v=6';
-import { createRun, WAVES, CHOOSE } from './run.js?v=6';
-import { loadAssets, createView } from './view.js?v=6';
+import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS, PERM } from './data.js?v=7';
+import * as C from './core.js?v=7';
+import * as S from './social.js?v=7';
+import * as N from './net.js?v=7';
+import * as Store from './store.js?v=7';
+import { createRun, WAVES, CHOOSE } from './run.js?v=7';
+import { loadAssets, createView } from './view.js?v=7';
 const $ = id => document.getElementById(id), rand = Math.random, fmt = C.fmt, now = () => Date.now(), ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 保存できない端末でも遊べる */ } } };
 const loaded = Store.load(now()); let { s, S: SO } = loaded || { s: C.fresh(now()), S: S.freshSocial() }, tab = 'team', view, run, pics = {}, visit = null, dirty = true, net = null, posted = '', postAt = 0;
 const camps = new Map(), first = !loaded || loaded.old; let mute = ls.get('bouken.mute') === '1';
@@ -16,7 +16,7 @@ const sound = { hit: () => beep(170, .06, .025, 'square', 90), gold: () => beep(
 
 // --- お知らせ
 function toast(html, c, ms = 2400) { const e = document.createElement('div'); e.className = 'toast'; if (c) e.style.setProperty('--c', c); e.innerHTML = html; const b = $('say'); b.append(e); while (b.children.length > 3) b.firstChild.remove(); setTimeout(() => e.remove(), ms); }
-function banner(t, c = '#fff') { const b = $('ban'); b.textContent = t; b.style.color = c; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); }
+function banner(t, c = '#fff') { const b = $('ban'); b.textContent = t; b.style.color = c; b.style.whiteSpace = 'nowrap'; b.style.fontSize = ''; const w = b.clientWidth * 0.94, f = parseFloat(getComputedStyle(b).fontSize); if (f * t.length > w) b.style.fontSize = Math.max(14, w / t.length) + 'px'; b.classList.remove('on'); void b.offsetWidth; b.classList.add('on'); }
 const pic = i => pics[GEAR[i.t].models[i.r]], itemBtn = (i, act, up, x = '') => i ? `<button class="it" style="--c:${RARE[i.r][1]}" data-a="${act}" data-v="${i.i ?? ''}" ${x} aria-label="${C.itemName(i)} 強さ${C.itemStat(i)}"><img src="${pic(i)}" alt=""><em>${fmt(C.itemStat(i))}</em>${up ? '<u>▲</u>' : ''}${i.k ? '<s>鍵</s>' : ''}</button>` : '';
 const justGot = i => i.i === fresh ? 'data-new="1"' : '';
 const line = i => `<span style="color:${RARE[i.r][1]};font-weight:800">${RARE[i.r][0]} ${C.itemName(i)}</span>`;
@@ -25,7 +25,7 @@ const line = i => `<span style="color:${RARE[i.r][1]};font-weight:800">${RARE[i.
 function on(k, e) {
   dirty = true; if (visit) return; view.show[k]?.(e);
   if (k === 'hit') sound.hit(); if (k === 'skill' && !e.u.side) sound.skill(); if (k === 'floor') { sound.floor(); view.setPlace(s.floor); }
-  if (k === 'wave' && e.boss) banner('骨の大将があらわれた！', '#ff8a6a'); if (k === 'wipe') { sound.wipe(); banner('全滅…', '#c5b5cc'); toast(`少し手前の階から立て直します。宝と装備は残ります`, '#c5b5cc', 3800); }
+  if (k === 'wave' && e.boss) banner(`${e.boss}があらわれた！`, '#ff8a6a'); if (k === 'wipe') { sound.wipe(); banner('全滅…', '#c5b5cc'); toast(`少し手前の階から立て直します。宝と装備は残ります`, '#c5b5cc', 3800); }
   if (k === 'floor' && e.jump > 1) banner(`快進撃！ ${s.floor}階へ`, '#ffd25a');
   if (k === 'floor' && e.up) { if (e.jump === 1) banner(`${s.floor}階`, '#ffd25a'); for (const h of HEROES.filter(h => h.join > e.old && h.join <= s.top)) { toast(`<img src="${pics[h.id]}" alt="">${h.name}が仲間になった！`, h.color, 5000); if (s.party.length < C.PARTY) { s.party.push(h.id); run.refresh(); skills(); } redraw(); } save(); }
   if (k === 'drop' && e.d.k === 'i' && e.d.i.r > 1) sound.item(e.d.i.r);
@@ -73,7 +73,7 @@ function redraw(force) { if (!view) return; if (down && force !== true) { late =
 function hud() {
   const c = visit?.camp || s; $('fl').textContent = visit ? S.nameOf(c.name) : run.mode === 'raid' ? `大骸骨王 ${Math.ceil(run.left)}秒` : run.mode === 'duel' ? `腕試し ${Math.ceil(run.left)}秒` : `${s.floor}階 ${PLACES[Math.floor((s.floor - 1) / 5) % PLACES.length][0]}`;
   $('dots').innerHTML = visit || run.mode !== 'dive' ? '' : `<small style="margin-right:5px">${fmt(s.walk * 1.5)}歩</small>` + Array.from({ length: WAVES }, (_, i) => `<i class="${i < run.wave ? 'on' : ''} ${i === WAVES - 1 && s.floor % 5 === 0 ? 'b' : ''}"></i>`).join(''); $('hn').textContent = fmt(C.hoardCount(c)); $('gn').textContent = visit ? '―' : fmt(s.gold); $('bn').textContent = `${s.bag.length}/${C.BAG}`; $('bag').style.display = visit ? 'none' : ''; $('hint').style.display = !picked && !visit && s.drops.length > 2 ? 'block' : 'none';
-  if (visit) return; for (const u of run.battle.units) if (!u.side && !u.helper) { const e = $('sk-' + u.id); if (e) { const k = u.hp > 0 ? 100 * (1 - u.cd / u.cdMax) : 0; e.style.setProperty('--k', k); e.classList.toggle('rdy', k >= 100 && run.battle.foes > 0); e.classList.toggle('down', u.hp <= 0); } }
+  if (visit) return; for (const u of run.battle.units) if (!u.side && !u.helper && u.summon === undefined) { const e = $('sk-' + u.id); if (e) { const k = u.hp > 0 ? 100 * (1 - u.cd / u.cdMax) : 0; e.style.setProperty('--k', k); e.classList.toggle('rdy', k >= 100 && run.battle.foes > 0); e.classList.toggle('down', u.hp <= 0); } }
   if (run.offer) $('tl').firstChild.style.width = run.wait / CHOOSE * 100 + '%'; if (!run.battle.weak) $('weak').style.display = 'none';
 }
 

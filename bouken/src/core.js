@@ -1,5 +1,5 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=6';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM } from './data.js?v=7';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 export const heroOf = id => HEROES.find(h => h.id === id);
 export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], drops: [], junk: 0, last: now });
@@ -12,7 +12,7 @@ export const itemStat = i => Math.round(power(i) * 10);
 export const sellPrice = i => Math.ceil(foeGold(i.l) * (2 + i.r * i.r * 4));
 export function rollItem(s, floor, rand, luck = 0, type) {
   const x = rand() - luck, r = x < 0.004 ? 4 : x < 0.03 ? 3 : x < 0.13 ? 2 : x < 0.42 ? 1 : 0;
-  const pool = HEROES.filter(h => h.join <= s.top).map(h => h.gear).concat(5, 5);
+  const pool = [...new Set(HEROES.filter(h => h.join <= s.top).map(h => h.gear)), 5, 5];
   return { i: s.uid++, t: type ?? pool[Math.floor(rand() * pool.length)], r, l: floor, a: Math.floor(rand() * AFFIX.length), q: Math.floor(rand() * 21) };
 }
 export function cleanItem(o, maxL = 9999) {
@@ -70,7 +70,7 @@ export const sumBless = cards => { const o = { atk: 0, spd: 0, hp: 0, leech: 0, 
 export function stats(hid, lv, gear = {}, B = sumBless([]), star = 1, pm = null) {
   const h = heroOf(hid), x = { atk: 0, spd: 0, hp: 0, leech: 0, crit: 0, gold: 0 }; for (const i of [gear.w, gear.c]) if (i) { const a = affix(i); x[a.stat] += a.n / 100; }
   const g = 1.06 ** (lv - 1) * 2 ** Math.floor(lv / DOUBLE) * star, cap = v => Math.min(BIG, v);
-  return { id: hid, hero: hid, name: h.name, model: h.model, tex: h.tex, range: h.range, move: 3.4 * Math.sqrt(permAt(pm, 'walk')), cdMax: h.cd / (1 + B.cd) / permAt(pm, 'cd'), weapon: gear.w ? GEAR[gear.w.t].models[gear.w.r] : GEAR[h.gear].models[0], shine: gear.w?.r || 0, shield: hid === 'gareth' ? (gear.c ? GEAR[5].models[gear.c.r] : 'shield_round') : null,
+  return { id: hid, hero: hid, name: h.name, model: h.model, tex: h.tex, range: h.range, move: 3.4 * Math.sqrt(permAt(pm, 'walk')), cdMax: h.cd / (1 + B.cd) / permAt(pm, 'cd'), weapon: gear.w ? GEAR[gear.w.t].models[gear.w.r] : GEAR[h.gear].models[0], shine: gear.w?.r || 0, look: h.look, shield: hid === 'gareth' || hid === 'sera' ? (gear.c ? GEAR[5].models[gear.c.r] : 'shield_round') : null,
     hp: cap(h.hp * g * power(gear.c) * (1 + x.hp + B.hp) * permAt(pm, 'hp')), atk: cap(h.atk * g * power(gear.w) * (1 + x.atk + B.atk) * permAt(pm, 'atk')), spd: h.spd * (1 + x.spd + B.spd) * permAt(pm, 'spd'), crit: 0.05 + x.crit + B.crit, leech: Math.min(0.2, x.leech + B.leech), gold: x.gold };
 }
 export function team(s, B, helper) {

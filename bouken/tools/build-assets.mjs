@@ -15,7 +15,7 @@ for (const n of ['Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian', 'Skelet
   const t = n.startsWith('Skeleton') ? 'skeleton' : n.split('_')[0].toLowerCase(); d.getRoot().listTextures().forEach(x => x.setImage(readFileSync(`${tex}/${t}.png`)));
   await d.transform(prune({ keepLeaves: true }), dedup()); await io.write(`assets/${n}.glb`, d);
 }
-const PROPS = [...new Set([...GEAR.flatMap(g => g.models), 'shield_round', ...LOOT.map(l => l.m), 'floor_tile_large', 'floor_tile_large_rocks', 'floor_wood_large_dark', 'wall', 'wall_arched', 'wall_gated', 'wall_cracked', 'pillar_decorated', 'torch_mounted', ...['blue', 'green', 'red', 'yellow', 'brown'].map(c => 'banner_shield_' + c)])];
+const PROPS = [...new Set([...GEAR.flatMap(g => g.models), 'shield_round', 'Skeleton_Shield_Large_A', ...LOOT.map(l => l.m), 'floor_tile_large', 'floor_tile_large_rocks', 'floor_wood_large_dark', 'wall', 'wall_arched', 'wall_gated', 'wall_cracked', 'pillar_decorated', 'torch_mounted', ...['blue', 'green', 'red', 'yellow', 'brown'].map(c => 'banner_shield_' + c)])];
 const all = new Document(); all.createBuffer(); const scene = all.createScene('props');
 for (const n of PROPS) {
   const f = [`${src}/${n}.gltf`, `${src}/${n}.glb`].find(existsSync), d = await io.read(f); for (const t of d.getRoot().listTextures()) { const k = (t.getURI() || t.getName() || '').replace(/.*\/|\.png$/g, '').replace(/_texture$/, ''); const q = [`${tex}/${k}.png`].find(existsSync); if (q) t.setImage(readFileSync(q)).setMimeType('image/png'); }
