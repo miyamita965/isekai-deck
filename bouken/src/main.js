@@ -1,10 +1,10 @@
-import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS } from './data.js?v=1';
-import * as C from './core.js?v=1';
-import * as S from './social.js?v=1';
-import * as N from './net.js?v=1';
-import * as Store from './store.js?v=1';
-import { createRun, WAVES, CHOOSE } from './run.js?v=1';
-import { loadAssets, createView } from './view.js?v=1';
+import { HEROES, GEAR, RARE, LOOT, PLACES, BLESS } from './data.js?v=2';
+import * as C from './core.js?v=2';
+import * as S from './social.js?v=2';
+import * as N from './net.js?v=2';
+import * as Store from './store.js?v=2';
+import { createRun, WAVES, CHOOSE } from './run.js?v=2';
+import { loadAssets, createView } from './view.js?v=2';
 const $ = id => document.getElementById(id), rand = Math.random, fmt = C.fmt, now = () => Date.now(), ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 保存できない端末でも遊べる */ } } };
 let { s, S: SO } = Store.load(now()) || { s: C.fresh(now()), S: S.freshSocial() }, tab = 'team', view, run, pics = {}, visit = null, dirty = true, net = null, posted = '', postAt = 0;
 const camps = new Map(), first = !ls.get('bouken.save.v1'); let mute = ls.get('bouken.mute') === '1';
@@ -58,7 +58,7 @@ const put = (e, html) => { if (e.was !== html) { e.was = html; e.innerHTML = htm
 function redraw(force) { if (!view) return; if (down && force !== true) { late = true; return; } late = false; const p = $('panel'), y = p.scrollTop, a = document.activeElement?.closest?.('#panel select'); if (a) return; put(p, visit ? campPanel() : P[tab]()); p.scrollTop = y; put($('tabs'), TABS.map(([k, n]) => { const d = k === 'gear' ? s.bag.some(better) : k === 'people' ? SO.offers.length || (SO.pts && SO.claimed < S.GOALS.length && S.raidTotal(SO, [...camps.values()]) >= S.GOALS[SO.claimed]) : 0; return `<button class="${tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${n}${d ? '<i></i>' : ''}</button>`; }).join('')); }
 function hud() {
   const c = visit?.camp || s; $('fl').textContent = visit ? S.nameOf(c.name) : run.mode === 'raid' ? `大骸骨王 ${Math.ceil(run.left)}秒` : run.mode === 'duel' ? `腕試し ${Math.ceil(run.left)}秒` : `${s.floor}階 ${PLACES[Math.floor((s.floor - 1) / 5) % PLACES.length][0]}`;
-  $('dots').innerHTML = visit || run.mode !== 'dive' ? '' : Array.from({ length: WAVES }, (_, i) => `<i class="${i < run.wave ? 'on' : ''} ${i === WAVES - 1 && s.floor % 5 === 0 ? 'b' : ''}"></i>`).join(''); $('hn').textContent = fmt(C.hoardCount(c)); $('gn').textContent = visit ? '―' : fmt(s.gold);
+  $('dots').innerHTML = visit || run.mode !== 'dive' ? '' : `<small style="margin-right:5px">${fmt(s.walk * 1.5)}歩</small>` + Array.from({ length: WAVES }, (_, i) => `<i class="${i < run.wave ? 'on' : ''} ${i === WAVES - 1 && s.floor % 5 === 0 ? 'b' : ''}"></i>`).join(''); $('hn').textContent = fmt(C.hoardCount(c)); $('gn').textContent = visit ? '―' : fmt(s.gold);
   if (visit) return; for (const u of run.battle.units) if (!u.side && !u.helper) { const e = $('sk-' + u.id); if (e) { const k = u.hp > 0 ? 100 * (1 - u.cd / u.cdMax) : 0; e.style.setProperty('--k', k); e.classList.toggle('rdy', k >= 100 && run.battle.foes > 0); e.classList.toggle('down', u.hp <= 0); } }
   if (run.offer) $('tl').firstChild.style.width = run.wait / CHOOSE * 100 + '%'; if (!run.battle.weak) $('weak').style.display = 'none';
 }
@@ -74,8 +74,8 @@ function settings() { const st = net?.status() || []; open(`<h2>設定</h2><div 
 
 // --- 訪問
 const campOf = id => id.startsWith('npc') ? S.npc(s, +id[3], now()) : camps.get(id);
-function goVisit(id) { const camp = campOf(id); if (!camp) return; if (run.mode !== 'dive') return; visit = { id, camp }; view.setHoard(camp.hoard); view.setPlace(camp.floor); visit.battle = { units: S.fighters(camp).map((u, i) => ({ ...u, key: 'v' + i, side: 0, x: (i - (camp.party.length - 1) / 2) * 2.1, z: -2.4 - (i % 2) * 0.5, ry: 0, max: u.hp, anim: 'Idle', bar: false, size: 1.1, n: 0, helper: 1 })) }; offer(); skills(); $('back').style.display = 'block'; $('weak').style.display = 'none'; $('panel').scrollTop = 0; redraw(true); }
-function home() { if (!visit) return; visit = null; $('back').style.display = 'none'; view.setHoard(s.hoard); view.setPlace(s.floor); skills(); offer(); hud(); }
+function goVisit(id) { const camp = campOf(id); if (!camp) return; if (run.mode !== 'dive') return; visit = { id, camp }; view.setHoard(camp.hoard); view.setPlace(camp.floor, true); visit.battle = { units: S.fighters(camp).map((u, i) => ({ ...u, key: 'v' + i, side: 0, x: (i - (camp.party.length - 1) / 2) * 2.1, z: -2.4 - (i % 2) * 0.5, ry: 0, max: u.hp, anim: 'Idle', bar: false, size: 1.1, n: 0, helper: 1 })) }; offer(); skills(); $('back').style.display = 'block'; $('weak').style.display = 'none'; $('panel').scrollTop = 0; redraw(true); }
+function home() { if (!visit) return; visit = null; $('back').style.display = 'none'; view.setHoard(s.hoard); view.setPlace(s.floor, true); skills(); offer(); hud(); }
 function campPanel() { const id = visit.id, c = campOf(id) || visit.camp; const real = !c.npc, x = SO.escrow[id]; return `<h2>${S.nameOf(c.name)}</h2><p class="sub">${c.npc ? 'コンピューターの一団　' : ''}${c.floor}階　星${c.stars}　宝${fmt(C.hoardCount(c))}　腕試し${c.fame}勝</p><div class="row">${real ? `<button data-a="cheer" data-v="${id}" ${S.can.cheer(SO, id, now()) ? '' : 'disabled'}>ほめる</button><button data-a="gift" data-v="${id}" ${S.can.gift(SO, id, now()) ? '' : 'disabled'}>装備を贈る</button>` : ''}<button class="go" data-a="duel" data-v="${id}" ${S.can.duel(SO, id, now()) ? '' : 'disabled'}>腕試しを挑む（戦力${fmt(S.campMight(c))}）</button></div>
   <h3>助っ人に来てもらう <small>4時間、いっしょに戦う</small></h3>${c.party.map((m, k) => `<div class="card" style="--c:${C.heroOf(m.h).color}"><img src="${pics[m.h]}" alt=""><div class="m"><b>${C.heroOf(m.h).name}</b> Lv.${m.l}<div class="row" style="gap:5px">${itemBtn(m.w, 'none')}${itemBtn(m.c, 'none')}</div></div><button data-a="hire" data-v="${id}" data-i="${k}">頼む</button></div>`).join('')}
   ${c.table ? `<h3>交換台</h3><div class="card" style="--c:#2b2233"><img src="${pic(c.table)}" alt=""><div class="m">${line(c.table)}<br><small>強さ${C.itemStat(c.table)}　${C.affix(c.table).txt}+${C.affix(c.table).n}%</small></div><button data-a="offer" data-v="${id}" ${S.can.offer(SO, id) ? '' : 'disabled'}>${x ? '返事待ち' : '申し込む'}</button></div>` : ''}${real ? `<h3>あいさつ</h3><div class="row">${S.HELLO.map((t, i) => `<button data-a="hello" data-v="${id}" data-i="${i}" style="font-size:12px;padding:5px 9px">${t}</button>`).join('')}</div><h3></h3><button data-a="hide" data-v="${id}" style="background:none;color:var(--sub)">この一団を表示しない</button>` : ''}`; }
@@ -122,7 +122,7 @@ const act = {
   table(v) { S.putTable(SO, s, +v); S.dropOffers(SO).forEach(mail); close(); toast('交換台に出しました'); }, untable() { S.putTable(SO, s, 0); S.dropOffers(SO).forEach(mail); }, yes(v) { const r = S.answer(SO, s, v, true, now()); if (r) { mail(v); S.dropOffers(SO).forEach(mail); toast(`交換成立！ ${line(r.i)}`, 0, 4000); } }, no(v) { S.answer(SO, s, v, false, now()); mail(v); }, takeback(v) { if (S.takeBack(SO, s, v, now())) mail(v); },
   mute() { mute = !mute; ls.set('bouken.mute', mute ? '1' : '0'); settings(); }, junk(v) { s.junk = +v; settings(); }, export() { const t = $('code'); t.value = Store.code(s, SO); t.select(); navigator.clipboard?.writeText(t.value).then(() => toast('コピーしました'), () => {}); },
   import() { const o = Store.decode($('code').value, now()); if (!o) return toast('コードが正しくありません', '#e2553d'); net?.close(); net = null; camps.clear(); s = o.s; SO = o.S; s.last = now(); run = makeRun(); close(); visit = null; $('back').style.display = 'none'; view.setHoard(s.hoard); view.setPlace(s.floor); skills(); offer(); if (SO.on) connect(); toast('移しました'); },
-  floor(v) { run.retreat(+v); offer(); close(); view.setPlace(s.floor); },
+  floor(v) { run.retreat(+v); offer(); close(); view.setPlace(s.floor, true); },
 };
 let holding = 0; document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; const k = b.dataset.a; act[k]?.(b.dataset.v, b.dataset); if (k !== 'cast' && k !== 'bless') { redraw(true); if (!['tab', 'close', 'none', 'item', 'visit', 'search', 'invite'].includes(k)) { save(); post(); } } });
 document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-a="lv"]'); if (!b) return; const v = b.dataset.v; clearInterval(holding); let n = 0; holding = setInterval(() => { if (n++ > 3) { if (!C.levelUp(s, v)) return stop(); beep(700, .05, .03); run.refresh(); redraw(true); } }, 90); }); const stop = () => { if (holding) { clearInterval(holding); holding = 0; } }; for (const t of ['pointerup', 'pointercancel']) addEventListener(t, stop);
@@ -133,7 +133,7 @@ const makeRun = () => createRun(s, { on, rand, helper: () => SO.helper && SO.hel
 async function start() {
   const A = await loadAssets(p => { $('lb').style.width = p * 100 + '%'; }); view = createView($('c'), A, $('fx')); view.fmt = fmt; pics = view.photos(); run = makeRun();
   const size = () => view.resize(0); new ResizeObserver(size).observe($('stage')); size(); view.setHoard(s.hoard); view.setPlace(s.floor); skills(); offer(); redraw(); hud(); $('load').remove(); awayGift();
-  if (first) toast('仲間が自動で戦います。光った顔を押すと必殺技！', 0, 7000); if (SO.on) connect();
+  if (first) toast('仲間はまっすぐ進み、出会った敵と戦います。光った顔を押すと必殺技！', 0, 7000); if (SO.on) connect();
   const calm = matchMedia('(prefers-reduced-motion:reduce)').matches; let last = performance.now(), h = 0, r = 0, sv = 0, bad = 0;
   const frame = t => { requestAnimationFrame(frame); let dt = Math.min(0.25, (t - last) / 1000); last = t; const D = dt; try { while (dt > 0) { run.step(Math.min(dt, 0.05)); dt -= 0.05; } view.render(visit ? visit.battle : run.battle, Math.min(D, 0.1), { calm, zoom: !visit && run.battle.units.some(u => u.side && u.size > 1.3 && u.hp > 0) ? 1.2 : 1 }); if ((h += D) > 0.1) { h = 0; hud(); } if ((r += D) > 1.5) { r = 0; if (tab !== 'people' && !visit && !holding) redraw(); } if ((sv += D) > 8) { sv = 0; save(); if (net && now() - postAt > 6e4) post(); } } catch (e) { if (!bad++) console.error(e); } };
   requestAnimationFrame(frame); document.addEventListener('visibilitychange', () => { if (document.hidden) save(); else { last = performance.now(); awayGift(); } }); addEventListener('pagehide', save);

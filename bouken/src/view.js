@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=1';
+import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=2';
 const CHARS = ['Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian', 'Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Warrior'];
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 
@@ -12,7 +12,7 @@ export async function loadAssets(onProgress) {
   const F = ['props', 'moves', ...CHARS]; let n = 0; const tick = () => onProgress(++n / (F.length + 1));
   await Promise.all([...F.map(f => L.loadAsync(`assets/${f}.glb`).then(g => { A.models[f] = g; tick(); })), new THREE.TextureLoader().loadAsync('assets/rogue_plum.png').then(t => { t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; A.plum = t; tick(); })]);
   for (const g of Object.values(A.models)) g.scene.traverse(m => { if (m.isMesh) { m.castShadow = m.receiveShadow = true; m.material.roughness = 1; m.material.metalness = 0; } });
-  for (const c of [...A.models.props.scene.children]) A.props[c.name] = c; for (const c of A.models.moves.animations) A.clips[c.name] = c;
+  for (const c of [...A.models.props.scene.children]) A.props[c.name] = c; for (const c of A.models.moves.animations) { A.clips[c.name] = c; const leg = t => /^(root|hips|.*(leg|foot|toe|knee|heel|IK).*)\./i.test(t.name); A.clips[c.name + '^'] = new THREE.AnimationClip(c.name + '^', c.duration, c.tracks.filter(t => !leg(t))); A.clips[c.name + '_'] = new THREE.AnimationClip(c.name + '_', c.duration, c.tracks.filter(leg)); } // ^ は上半身だけ、_ は足だけ
   A.models.props.scene.updateMatrixWorld(true);
   A.props.chest_gold.traverse(o => { if (/lid/i.test(o.name)) o.rotation.x -= 1.5; }); A.models.props.scene.updateMatrixWorld(true);
   for (const { m } of LOOT) { const G = []; let mat; A.props[m].traverse(o => { if (o.isMesh) { const g = o.geometry.clone().applyMatrix4(o.matrixWorld); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); G.push(g); mat = o.material; } }); A.flat[m] = { g: G.length > 1 ? mergeGeometries(G) : G[0], mat }; }
@@ -24,17 +24,25 @@ export function createView(canvas, A, fxBox) {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(28, 1, 1, 90); scene.background = new THREE.Color(0x241d2b); scene.fog = new THREE.Fog(0x241d2b, 26, 48);
   const hemi = new THREE.HemisphereLight(0xe8dcff, 0x5a4256, 1.5); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe3bd, 2.1); sun.position.set(-6, 15, 11); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 9, bottom: -9, near: 1, far: 40 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(sun);
-  const fires = [-4.1, 4.1].map(x => { const l = new THREE.PointLight(0xffa04a, 22, 11, 1.8); l.position.set(x, 3.1, -4.6); scene.add(l); return l; });
   const prop = n => { if (!A.props[n]) throw new Error('素材がない: ' + n); return A.props[n].clone(); }, put = (n, x, y, z, ry = 0, s = 1) => { const o = prop(n); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); scene.add(o); return o; };
   // --- 部屋
-  for (const x of [-8, -4, 0, 4, 8]) for (const z of [-4, 0, 4]) put(z < 0 ? (Math.abs(x) === 4 ? 'floor_tile_large_rocks' : 'floor_tile_large') : 'floor_wood_large_dark', x, z < 0 ? 0 : -0.02, z);
-  put('wall', -8, 0, -6.2); put('wall_cracked', -4, 0, -6.2); put('wall_gated', 0, 0, -6.2); put('wall', 4, 0, -6.2); put('wall', 8, 0, -6.2);
-  for (const x of [-6.4, 6.4]) put('pillar_decorated', x, 0, -5.4); for (const x of [-4.1, 4.1]) put('torch_mounted', x, 2.4, -5.65);
-  const flags = ['yellow', 'green', 'blue', 'red', 'brown'].map(c => [-2.35, 2.35].map(x => { const o = put('banner_shield_' + c, x, 0.4, -5.65, 0, 0.9); o.visible = false; return o; }));
-  let place = -1; function setPlace(f) { const p = Math.floor((f - 1) / 5) % PLACES.length; if (p === place) return; place = p; flags.forEach((g, i) => g.forEach(o => { o.visible = i === p; })); const c = new THREE.Color(PLACES[p][1]); fires.forEach(l => l.color.copy(c)); hemi.color.set(0xe8dcff).lerp(c, 0.25); }
+  // 通路。32 の長さで一回りし、左へ流れて見えなくなった物を右の先へ回す
+  const LOOPX = 32, road = [], fires = [], flags = [], lit = new THREE.Color(PLACES[0][1]); let place = -1;
+  const lay = (o, x, wrap) => { road.push({ o, x, wrap }); o.position.x = x; };
+  for (let x = -16; x < 16; x += 4) { for (const z of [-4, 0, 4]) lay(put(Math.abs(x * 3 + z * 5) % 28 === 4 ? 'floor_tile_large_rocks' : 'floor_tile_large', x, 0, z), x); lay(put(['wall', 'wall_cracked', 'wall_gated', 'wall', 'wall', 'wall_arched', 'wall_cracked', 'wall'][(x + 16) / 4], x, 0, -6.2), x); }
+  for (const x of [-14, -2, 6, 14]) lay(put('pillar_decorated', x, 0, -5.4), x);
+  for (const x of [-12, -4, 4, 12]) { lay(put('torch_mounted', x, 2.4, -5.65), x); const l = new THREE.PointLight(0xffa04a, 22, 11, 1.8); l.position.set(x, 3.1, -4.6); scene.add(l); fires.push(l); lay(l, x); }
+  for (const x of [-10, -6, 2, 10]) { const g = new THREE.Group(), set = ['yellow', 'green', 'blue', 'red', 'brown'].map(c => { const o = prop('banner_shield_' + c); o.scale.setScalar(0.9); g.add(o); return o; }); g.position.set(x, 0.4, -5.65); scene.add(g); const dye = () => set.forEach((o, i) => { o.visible = i === place; }); flags.push(dye); lay(g, x, dye); }
+  function setPlace(f, now) { const p = Math.floor((f - 1) / 5) % PLACES.length; if (p === place) return; const start = place < 0; place = p; lit.set(PLACES[p][1]); if (now || start) { flags.forEach(d => d()); fires.forEach(l => l.color.copy(lit)); } } // 旗は、画面の外へ出た物から新しい色になる
+  function flow(d) { for (const r of road) { r.x -= d; if (r.x < -LOOPX / 2) { r.x += LOOPX; r.wrap?.(); } r.o.position.x = r.x; } for (const w of wheels) w.rotation.z -= d / 0.62; }
+  // 宝を運ぶ荷車
+  const cart = new THREE.Group(), wheels = [], wood = c => new THREE.MeshStandardMaterial({ color: c, roughness: 1 }), box = (w, h, d, x, y, z, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wood(c)); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; cart.add(m); return m; }; scene.add(cart);
+  for (const x of [-4, 0, 4]) { const o = prop('floor_wood_large_dark'); o.position.set(x, 0.24, 2.85); o.scale.z = 1.3; cart.add(o); }
+  for (const z of [0.2, 5.5]) box(12.3, 0.34, 0.18, 0, 0.3, z, 0x8a5638); for (const x of [-6.1, 6.1]) box(0.2, 0.34, 5.4, x, 0.3, 2.85, 0x8a5638);
+  for (const x of [-3.7, 3.7]) { const w = new THREE.Group(), rim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.1, 8, 20), wood(0x6d7078)); w.add(rim); for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(1, 0.11, 0.09), wood(0xa86a42)); s.rotation.z = i * Math.PI / 4; w.add(s); } const hub = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), wood(0x6d7078)); w.add(hub); w.traverse(m => { m.castShadow = true; }); w.position.set(x, 0.6, 5.75); cart.add(w); wheels.push(w); }
 
   // --- 宝の山。床を細かいマスに分け、いま低い所へ積む
-  const HX = 5.6, Z0 = 0.35, Z1 = 5.2, CELL = 0.2, GW = Math.ceil(HX * 2 / CELL), GH = Math.ceil((Z1 - Z0) / CELL), high = new Float32Array(GW * GH), heap = new THREE.Group(), pool = []; scene.add(heap);
+  const HX = 5.6, Z0 = 0.35, Z1 = 5.2, CELL = 0.2, GW = Math.ceil(HX * 2 / CELL), GH = Math.ceil((Z1 - Z0) / CELL), high = new Float32Array(GW * GH), heap = new THREE.Group(), pool = []; heap.position.y = 0.26; scene.add(heap);
   LOOT.forEach((l, i) => { const { g, mat } = A.flat[l.m], m = new THREE.InstancedMesh(g, mat, CAP(i)); m.count = 0; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; heap.add(m); pool.push(m); });
   let shownN = 0; const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), V = new THREE.Vector3(), SC = new THREE.Vector3(), flying = [];
   function land(k) { // 置く場所を決め、そこの高さを上げる
@@ -61,10 +69,13 @@ export function createView(canvas, A, fxBox) {
     P.look = u.weapon + '|' + u.shield + '|' + u.shine;
     P.hp = new THREE.Group(); const b = new THREE.Mesh(bar, mats.back), f = new THREE.Mesh(bar, u.side ? mats.foe : mats.ally); b.scale.set(1.1, 0.15, 1); f.scale.set(1.04, 0.09, 1); b.renderOrder = 8; f.renderOrder = 9; P.fill = f; P.hp.add(b, f); P.hp.position.y = u.model === 'Mage' ? 3 : 2.5; g.add(P.hp); g.scale.setScalar(u.size || 1); scene.add(g); return P;
   }
-  function pose1(P, u, dt) {
-    P.g.position.set(u.x, 0, u.z); P.g.rotation.y = u.ry; const key = LOOP.has(u.anim) ? u.anim : u.anim + '|' + (u.n || 0) + '|' + Math.round((u.cdMax || 0) - (u.cd || 0) < 0.9 ? 1 : 0) + '|' + (u.dead ? 1 : 0);
-    if (P.key !== key) { const c = A.clips[u.anim], a = P.acts[u.anim] ||= P.mixer.clipAction(c), o = P.now; if (!LOOP.has(u.anim)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.reset().setEffectiveWeight(1).setEffectiveTimeScale(u.anim.includes('Attack') || u.anim.includes('Shoot') ? Math.max(1, (u.rate || 1) * c.duration * 0.95) : u.anim.startsWith('Spawn') ? c.duration / 1.1 : 1); if (o && o !== a) { a.fadeIn(0.1); o.fadeOut(0.1); } a.play(); P.now = a; P.key = key; }
-    P.mixer.update(dt); P.flash = Math.max(0, P.flash - dt * 6); for (const m of P.mats) { m.emissiveIntensity = P.flash * (u.size > 1.3 ? 0.1 : 0.32) + (u.guard > 0 ? 0.13 : 0); }
+  function pose1(P, u, dt, v = 0) {
+    const back = u.side && v > 0, step = v > 0 && u.hp > 0 && !(u.birth > 0) && (!u.side || u.x < 2.4), anim = step && u.anim === 'Idle' ? 'Walking_A' : u.anim, half = u.hp > 0 && !(u.birth > 0) && !LOOP.has(anim) && !anim.includes('Spin'); // 歩きながら攻撃: 上半身は攻撃、足は歩き
+    P.g.position.set(u.x, 0, u.z); P.g.rotation.y = u.ry; const key = LOOP.has(anim) ? anim : anim + (half ? '^|' : '|') + (u.n || 0) + '|' + Math.round((u.cdMax || 0) - (u.cd || 0) < 0.9 ? 1 : 0) + '|' + (u.dead ? 1 : 0);
+    if (P.key !== key) { const nm = half ? anim + '^' : anim, c = A.clips[nm], a = P.acts[nm] ||= P.mixer.clipAction(c), o = P.now; if (!LOOP.has(anim)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.reset().setEffectiveWeight(1).setEffectiveTimeScale(u.anim.includes('Attack') || u.anim.includes('Shoot') ? Math.max(1, (u.rate || 1) * c.duration * 0.95) : u.anim.startsWith('Spawn') ? c.duration / 1.1 : 1); if (o && o !== a) { a.fadeIn(0.1); o.fadeOut(0.1); } a.play(); P.now = a; P.key = key; }
+    if (P.key.startsWith('Walking_A')) P.now.setEffectiveTimeScale(u.side ? (step ? -0.8 : 1) : v > 1.5 ? 1.45 : 0.85);
+    const legs = half ? (step ? 'Walking_A_' : 'Idle_') : ''; if (P.legs !== legs) { if (P.leg) P.leg.fadeOut(0.12); P.legs = legs; P.leg = legs ? P.acts[legs] ||= P.mixer.clipAction(A.clips[legs]) : null; if (P.leg) P.leg.reset().setEffectiveWeight(1).fadeIn(0.1).play(); } if (P.leg && step) P.leg.setEffectiveTimeScale(back ? -0.8 : 0.85);
+    P.mixer.update(dt); P.flash = Math.max(0, P.flash - dt * 6); for (const m of P.mats) { m.emissiveIntensity = P.flash * (u.size > 1.3 ? 0.1 : 0.2) + (u.guard > 0 ? 0.13 : 0); }
     P.hp.visible = u.hp > 0 && !(u.birth > 0) && u.bar !== false && u.max < 1e200; P.fill.scale.x = Math.max(0.001, 1.04 * u.hp / u.max); P.fill.position.x = -0.52 * (1 - u.hp / u.max); P.hp.quaternion.copy(P.g.quaternion).invert().multiply(cam.quaternion);
     if (u.hp <= 0 && u.side) { P.gone = (P.gone || 0) + dt; if (P.gone > 1.1) P.g.position.y = -(P.gone - 1.1) * 1.6; P.g.visible = P.gone < 2.2; }
   }
@@ -92,11 +103,11 @@ export function createView(canvas, A, fxBox) {
   let W = 1, H = 1, off = 0, dist = 24, zoom = 1; function resize(bottom) { const r = canvas.getBoundingClientRect(); W = r.width; H = r.height; R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.setSize(W, H, false); const free = H - bottom; off = bottom; cam.aspect = W / H; const a = W / free; dist = Math.max(20.5, (a < 1 ? 10.6 : 13.2) / (2 * Math.tan(14 * Math.PI / 180) * Math.min(a, 1.5)) * 1.0); cam.fov = 2 * Math.atan(Math.tan(14 * Math.PI / 180) * H / free) * 180 / Math.PI; cam.setViewOffset(W, H, 0, bottom / 2, W, H); cam.updateProjectionMatrix(); }
   function screen(x, y, z) { V.set(x, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H]; }
   function render(battle, dt, opt = {}) {
-    last += dt; const seen = new Set();
-    for (const u of battle.units) { seen.add(u); let P = people.get(u); if (P && u.side === 0 && P.look !== u.weapon + '|' + u.shield + '|' + u.shine) { scene.remove(P.g); P = null; } if (!P) people.set(u, P = makePerson(u)); pose1(P, u, dt); }
+    last += dt; const sc = battle.scroll || 0; if (battle === seenB && sc > seenS) { const d = sc - seenS; flow(d); for (const f of fx) if (!f.keep) f.dx = (f.dx || 0) - d; for (const p of SP) p.x -= d; } seenB = battle; seenS = sc; drawFinds(battle.finds || []); fires.forEach(l => l.color.lerp(lit, Math.min(1, dt * 1.5))); const seen = new Set();
+    for (const u of battle.units) { seen.add(u); let P = people.get(u); if (P && u.side === 0 && P.look !== u.weapon + '|' + u.shield + '|' + u.shine) { scene.remove(P.g); P = null; } if (!P) people.set(u, P = makePerson(u)); pose1(P, u, dt, battle.v || 0); }
     for (const [u, P] of people) if (!seen.has(u)) { if (u.side && u.hp <= 0 && (P.gone || 0) < 2.2 && !opt.cut) { pose1(P, u, dt); continue; } P.mixer.stopAllAction(); scene.remove(P.g); for (const m of P.mats) m.dispose(); people.delete(u); }
     for (const f of [...flying]) { f.t += dt * 1.25; if (f.t < 0) continue; const k = Math.min(1, f.t); pose(f.k, f.n, f.p, f.x + (f.p.x - f.x) * k, f.p.y * k + Math.sin(k * Math.PI) * 3 + 0.6 * (1 - k), f.z + (f.p.z - f.z) * k, (1 - k) * 9); if (k >= 1) { flying.splice(flying.indexOf(f), 1); if (LOOT[f.k].v > 15) { spark(f.p.x, f.p.y + 0.6, f.p.z, 0xffd25a, 10); } } }
-    for (const f of [...fx]) { f.t += dt; const k = Math.min(1, f.t / f.T); f.f(f.m, k); if (k >= 1) { scene.remove(f.m); if (!f.keep) f.m.material.dispose(); fx.splice(fx.indexOf(f), 1); } }
+    for (const f of [...fx]) { f.t += dt; const k = Math.min(1, f.t / f.T); f.f(f.m, k); f.m.position.x += f.dx || 0; if (k >= 1) { scene.remove(f.m); if (!f.keep) f.m.material.dispose(); fx.splice(fx.indexOf(f), 1); } }
     SP.forEach((s, i) => { if (s.t > 0) { s.t -= dt; s.vy -= 11 * dt; s.x += s.vx * dt; s.y = Math.max(0.05, s.y + s.vy * dt); s.z += s.vz * dt; M.makeScale(s.t * 2, s.t * 2, s.t * 2).setPosition(s.x, s.y, s.z); } else M.makeScale(0, 0, 0); sparks.setMatrixAt(i, M); }); sparks.instanceMatrix.needsUpdate = true;
     fires.forEach((l, i) => { l.intensity = 22 + Math.sin(last * 11 + i * 2) * 3 + Math.sin(last * 23) * 2; }); shake = Math.max(0, shake - dt); const q = opt.calm ? 0 : shake * 0.35; zoom += ((opt.zoom || 1) - zoom) * Math.min(1, dt * 4);
     const D = dist * zoom; cam.position.set((Math.random() - 0.5) * q, 0.7 * D + (Math.random() - 0.5) * q, 0.714 * D); cam.lookAt(0, 0.7 + (zoom - 1) * 5, -0.5); R.render(scene, cam);
@@ -107,5 +118,9 @@ export function createView(canvas, A, fxBox) {
     for (const h of [...HEROES, { id: 'king', model: 'Skeleton_Warrior', size: 1.9 }]) { const P = makePerson({ ...h, size: 1, side: 0 }); scene.remove(P.g); P.hp.visible = false; s.add(P.g); P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.4); P.g.rotation.y = 0.25; const m = h.model === 'Mage', y = m ? 1.85 : 1.6; c.zoom = m ? 0.8 : 1.05; c.updateProjectionMatrix(); c.position.set(1.5, y + 1, 8); c.lookAt(0, y, 0); r.render(s, c); s.remove(P.g); out[h.id] = r.domElement.toDataURL(); }
     r.dispose(); r.forceContextLoss(); return out;
   }
+  // 道ばたの宝箱とたる
+  const things = new Map(); function drawFinds(L) { for (const f of L) { let g = things.get(f); if (!g) { g = new THREE.Group(); g.add(prop(f.chest ? 'chest' : 'barrel_small'), prop('chest_gold')); g.position.z = -4.6; g.scale.setScalar(f.chest ? 0.75 : 0.9); scene.add(g); things.set(f, g); } g.position.x = f.x; g.children[0].visible = !f.open; g.children[1].visible = !!f.open && f.chest; } for (const [f, g] of things) if (!L.includes(f)) { scene.remove(g); things.delete(f); } }
+  show.find = f => { spark(f.x, 0.8, -4.4, f.chest ? 0xffd25a : 0xc98a55, f.chest ? 20 : 10, 4); if (f.chest) ring(f.x, -4.4, 1.6, 0xffd25a); };
+  let seenB = null, seenS = 0;
   const view = { render, resize, setHoard, setPlace, show, photos, screen, fmt: n => Math.round(n) }; return view;
 }
