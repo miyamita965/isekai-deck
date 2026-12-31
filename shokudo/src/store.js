@@ -1,6 +1,6 @@
 // この端末への保存。直前の控えも残し、片方が壊れてももう片方から戻す。
-import { clean } from './game.js?v=3';
-import { cleanSocial } from './social.js?v=3';
+import { clean } from './game.js?v=4';
+import { cleanSocial } from './social.js?v=4';
 const KEY = 'shokudo.save.v1', BAK = KEY + '.bak';
 const read = (k, now) => { try { return clean(JSON.parse(localStorage.getItem(k)), now); } catch { return null; } };
 export const load = now => read(KEY, now) || read(BAK, now);

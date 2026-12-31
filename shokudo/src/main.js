@@ -1,10 +1,10 @@
-import * as G from './game.js?v=3';
-import { createSim, CAST } from './sim.js?v=3';
-import { ITEMS, SEATS, FOODS, shown } from './layout.js?v=3';
-import { load, save, loadSocial, saveSocial } from './store.js?v=3';
-import * as N from './net.js?v=3';
-import * as S from './social.js?v=3';
-import { loadAssets, createView } from './view.js?v=3';
+import * as G from './game.js?v=4';
+import { createSim, CAST } from './sim.js?v=4';
+import { ITEMS, SEATS, FOODS, shown } from './layout.js?v=4';
+import { load, save, loadSocial, saveSocial } from './store.js?v=4';
+import * as N from './net.js?v=4';
+import * as S from './social.js?v=4';
+import { loadAssets, createView } from './view.js?v=4';
 
 const $ = id => document.getElementById(id), stage = $('stage'), canvas = $('view');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -121,10 +121,12 @@ async function start() {
       + SO.log.slice(0, 3).map(e => `<li class="log"><img src="${pics[e.g ? 'dish-' + e.k : 'cactus']}" alt=""><span><b>${S.nameOf(e.name)}</b><small>${e.g ? G.DISHES[e.k].name + 'の差し入れ' : 'いいね'}　+${G.fmt(e.c)}コイン　${S.ago(e.t, now())}</small></span></li>`).join('')
       + shops.map(([id, k]) => `<li><button id="net-go-${id}"><img src="${face(id)}" alt=""><span><b>${S.nameOf(k.name)}</b><small>${tail(id)}　${k.s.shops ? k.s.shops + 1 + '号店 ' : ''}${G.rankOf(k.s)} ${k.s.owned.length}/${G.UPGRADES.length}　${S.ago(k.t, now())}</small></span><em class="see">訪問</em></button></li>`).join('')
       + (shops.length ? '' : '<li class="big"><p>まだほかの店が見つかりません。招待リンクを友達に送ってみましょう。</p></li>')
+      + `<li class="big"><button id="net-find" class="main">店を探し直す</button><p class="state">接続のようす（うまくいかないときは、この部分を教えてください）<br>${(net?.status?.() || []).map(l => `${esc(l.name)}: ${l.ok ? '接続' : '未接続'} 保存${l.kept} 直接${l.live}`).join('<br>')}</p></li>`
       + '<li class="big"><button id="net-stop" class="main soft">オンラインをやめる</button></li>';
   }
   async function netTap(id, b) {
     if (id === 'name') { SO.name = S.randomName(); store(); posted = Math.min(posted, now() - 12000); announce(); draw(); }
+    if (id === 'find') { net?.search?.(); toast('ほかの店に呼びかけた'); setTimeout(redraw, 4000); }
     if (id === 'start') { SO.on = true; connect(); draw(); store(); }
     if (id === 'stop') { if (b.dataset.sure) { const n = net; net = null; near.clear(); SO.on = false; draw(); store(); await n?.leave?.(); toast('店を非公開にしました'); } else { b.dataset.sure = 1; b.textContent = 'もう一度押すと非公開になります'; } }
     if (id === 'invite' && net?.me) { const u = location.href.split('#')[0] + '#shop-' + net.me.id; try { await navigator.clipboard.writeText(u); toast('招待リンクをコピーした'); } catch { $('code').value = u; tab = 'set'; draw(); $('code').select(); toast('選んだ文字をコピーしてください'); } }

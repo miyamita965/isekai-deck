@@ -7,7 +7,7 @@
     "test": "test"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-force-exit test/*.test.js",
     "assets": "node tools/build-assets.mjs",
     "start": "python3 -m http.server 8000"
   },
