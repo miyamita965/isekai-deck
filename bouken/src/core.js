@@ -1,8 +1,8 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS } from './data.js?v=1';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS } from './data.js?v=2';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500;
 export const heroOf = id => HEROES.find(h => h.id === id);
-export const fresh = now => ({ v: 1, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, cards: [], junk: 0, last: now });
+export const fresh = now => ({ v: 1, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, cards: [], junk: 0, last: now });
 
 // --- 装備。{i:番号, t:種類, r:希少さ, l:階, a:特徴, q:出来ばえ, k:鍵}
 export const power = i => i ? 1.09 ** i.l * (1 + 0.32 * i.r) * (1 + i.q / 100) : 1;
@@ -80,7 +80,7 @@ export function away(s, now, rand) {
 // --- 保存データの検査
 export function clean(o, now) {
   if (!o || typeof o !== 'object' || o.v !== 1) return null; const n = (v, lo, hi, d = lo) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, z = (...a) => Math.floor(n(...a)), s = fresh(now);
-  s.gold = n(o.gold, 0, 1e60); s.top = z(o.top, 1, 9999); s.best = z(o.best, 1, s.top); s.floor = z(o.floor, 1, s.best); s.stars = z(o.stars, 0, 1e5); s.kills = z(o.kills, 0, 1e12); s.uid = z(o.uid, 1, 1e12); s.last = n(o.last, 0, now, now); s.junk = z(o.junk, 0, 3);
+  s.gold = n(o.gold, 0, 1e60); s.top = z(o.top, 1, 9999); s.best = z(o.best, 1, s.top); s.floor = z(o.floor, 1, s.best); s.stars = z(o.stars, 0, 1e5); s.kills = z(o.kills, 0, 1e12); s.walk = n(o.walk, 0, 1e12); s.uid = z(o.uid, 1, 1e12); s.last = n(o.last, 0, now, now); s.junk = z(o.junk, 0, 3);
   for (const h in s.lv) s.lv[h] = z(o.lv?.[h], 1, 5000); s.hoard = LOOT.map((_, i) => z(o.hoard?.[i], 0, 1e9)); s.cards = (Array.isArray(o.cards) ? o.cards : []).filter(c => BLESS.some(b => b.id === c)).slice(0, 60);
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
