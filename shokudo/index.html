@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>冒険者の食堂</title>
+<meta name="claude:search" content="冒険者たちが働く食堂を育てる放置ゲーム。客が食べ終わるとコインが入り、品物、料理、仲間を買うと3Dの店の中に実物が増えていく。閉じている間も稼ぎ、チップや呼び込みで手伝える。明るい箱庭の店経営、idle game、クリッカー。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;900&display=swap">
+<style>
+:root{color-scheme:light;--ink:#3b2a26;--cream:#fff6df;--teal:#17806b;--orange:#f0702c}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:#f9bd62;color:var(--ink);font:500 16px/1.5 "Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;overflow:hidden}
+#stage{position:relative;height:100%;background:radial-gradient(circle at 50% 42%,#ffd98c 0,#f9bd62 62%,#f2a350 100%)}
+#scene{position:absolute;inset:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#top{position:absolute;inset:0 0 auto;padding:10px 16px 0;pointer-events:none;display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+h1{margin:0;padding:5px 14px 7px;background:var(--teal);color:var(--cream);font:900 20px/1.2 "Zen Maru Gothic","Hiragino Maru Gothic ProN",sans-serif;border-radius:14px;box-shadow:0 4px 0 #0f5a4b}
+#top p{margin:8px 2px 0;font-size:14px;line-height:1.3;font-weight:900}
+#purse{text-align:right}#coins{font-weight:900;font-size:30px;line-height:1.1;font-variant-numeric:tabular-nums}
+#purse div{display:flex;align-items:center;justify-content:flex-end;gap:6px}#purse p{margin-top:2px}
+.coin{display:inline-block;width:.95em;height:.95em;border-radius:50%;background:radial-gradient(circle at 38% 32%,#fff0a0 0 18%,#ffc928 20% 58%,#e8980f 60%);box-shadow:0 0 0 .08em #9c5a06;vertical-align:-.1em;margin-right:.3em;flex:none}
+#purse .coin{width:24px;height:24px;margin:0}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;padding:0;text-align:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--orange);outline-offset:2px}
+.main,#whole,#invite{background:var(--orange);color:#2b1308;font-weight:900;border-radius:14px;padding:0 16px;text-align:center}
+#acts{position:absolute;right:16px;top:-56px;left:16px;display:flex;justify-content:flex-end;gap:8px;pointer-events:none}#acts button{pointer-events:auto;box-shadow:0 3px 0 #a3440f}#whole{background:#fff;box-shadow:0 3px 0 #b87a35!important;margin-right:auto}
+#panel{position:absolute;inset:auto 0 0;height:min(326px,46%);background:var(--cream);border-radius:22px 22px 0 0;padding:12px 16px 0;box-shadow:0 -4px 0 #e2873a;display:flex;flex-direction:column;gap:8px}
+#tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:#f3dfb4;border-radius:14px;padding:4px;flex:none}
+#tabs button{position:relative;border-radius:11px;font-weight:900;font-size:15px;text-align:center}
+#tabs [aria-pressed=true]{background:var(--teal);color:var(--cream)}
+#tabs .dot::after{content:"";position:absolute;right:8px;top:8px;width:10px;height:10px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 2px var(--cream)}
+#list{list-style:none;margin:0;padding:0 0 14px;overflow-y:auto;flex:1;overscroll-behavior:contain}
+#list li+li{border-top:2px solid #f3dfb4}
+#list li>button:not(.main){display:flex;align-items:center;gap:12px;width:100%;padding:6px 0}
+#list img{width:52px;height:52px;object-fit:contain;border-radius:12px;background:var(--c,#ffe3a6);flex:none}
+#list span{flex:1}#list b{display:block;font-weight:900;line-height:1.3}#list small{display:block;font-size:13px;line-height:1.35}
+#list em{font-style:normal;font-weight:900;background:var(--orange);color:#2b1308;border-radius:12px;padding:9px 12px;white-space:nowrap;box-shadow:0 3px 0 #a3440f}
+#list .poor em,#list :disabled em,.main.poor{background:#ecd9ae;color:#6b543f;box-shadow:none}#list em.see{background:var(--teal);color:var(--cream);box-shadow:0 3px 0 #0f5a4b;font-size:14px}
+#list :disabled{cursor:default}.shade img{filter:brightness(0) opacity(.25)}
+.big{text-align:center;padding:14px 0}.big b{font-size:20px}.big p{margin:4px 0 12px}
+#settings{overflow-y:auto;padding-bottom:14px}#settings p{margin:0 0 6px;font-size:14px}label{font-weight:900}
+textarea{display:block;width:100%;height:64px;margin:6px 0 10px;padding:8px;font:16px/1.3 monospace;border:2px solid #d9b56d;border-radius:12px;background:#fff;color:var(--ink);resize:none;overflow-wrap:anywhere}
+#settings div{display:grid;grid-template-columns:1fr 1fr;gap:8px}#restore{background:#ecd9ae}
+#say,#toast{position:absolute;left:0;top:0;background:#fff;border-radius:14px;padding:6px 14px;font-weight:900;white-space:nowrap;pointer-events:none;box-shadow:0 3px 0 rgba(120,50,20,.35)}
+#toast{left:50%;top:96px;transform:translateX(-50%);background:var(--ink);color:var(--cream);white-space:normal;width:max-content;max-width:calc(100% - 32px);text-align:center;box-shadow:none}
+.tip{position:absolute;left:0;top:0;width:48px;height:48px;pointer-events:auto;text-align:center}.tip .coin{width:32px;height:32px;margin:0;animation:hop .8s ease-in-out infinite alternate}
+.gain{position:absolute;font-weight:900;font-size:16px;color:#fff;-webkit-text-stroke:4px #6b3410;paint-order:stroke fill;transform:translate(-50%,-50%);white-space:nowrap;animation:rise 1.3s ease-out forwards}.gain.big{font-size:22px;color:#ffe169}
+@keyframes hop{to{transform:translateY(-8px)}}@keyframes rise{to{transform:translate(-50%,-190%);opacity:0}}
+#away,#load{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;padding:16px}
+#away{background:rgba(70,30,10,.55)}#away section{background:var(--cream);border-radius:22px;padding:22px 24px;max-width:340px}#away h2{margin:0;font-size:24px;line-height:1.2}#away p{margin:8px 0}#awaycoins{font-weight:900;font-size:36px;color:#a8420b}#awayok{width:100%;background:var(--orange)}
+#load{background:#f9bd62}#load i{display:block;width:220px;height:14px;margin:auto;border-radius:9px;background:#d98a35;overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--teal)}
+#stage[data-shop="1"]{background:radial-gradient(circle at 50% 42%,#bfe6d8,#86cbb8 62%,#66b3a2)}#stage[data-shop="2"]{background:radial-gradient(circle at 50% 42%,#ffd0c4,#f3a593 62%,#e58a7b)}#stage[data-shop="3"]{background:radial-gradient(circle at 50% 42%,#cfd8f5,#a0b1e4 62%,#8698d3)}
+@media(min-width:900px){#scene{right:380px!important}#panel{inset:0 0 0 auto;width:380px;height:auto;border-radius:0;box-shadow:-4px 0 0 #e2873a;padding-top:16px}#acts{left:auto;right:396px;top:auto;bottom:16px;width:max-content}#whole{margin:0}}
+@media(prefers-reduced-motion:reduce){.tip .coin{animation:none}}
+</style>
+</head>
+<body>
+<main id="stage">
+  <div id="scene">
+    <canvas id="view" aria-label="食堂の中のようす"></canvas>
+    <div id="fx"></div>
+    <div id="say" hidden></div>
+    <header id="top">
+      <div><h1>冒険者の食堂</h1><p><span id="rank"></span> <span id="count"></span></p></div>
+      <div id="purse"><div><i class="coin"></i><span id="coins">0</span></div><p id="rate"></p></div>
+    </header>
+    <div id="toast" role="status" hidden></div>
+  </div>
+  <section id="panel">
+    <div id="acts"><button id="whole" hidden>店全体を見る</button><button id="invite">呼び込み</button></div>
+    <nav id="tabs"><button id="tab-goods">品物</button><button id="tab-dish">料理</button><button id="tab-cast">仲間</button><button id="tab-set">設定</button></nav>
+    <ul id="list"></ul>
+    <div id="settings" hidden>
+      <p>店はこの端末に自動で保存されます。ほかの端末へ移すときや、念のための控えには、下のコードを使ってください。</p>
+      <label for="code">引っ越しコード</label><textarea id="code" spellcheck="false" autocomplete="off"></textarea>
+      <div><button id="copy" class="main">コピー</button><button id="restore" class="main">このコードで再開</button></div>
+    </div>
+  </section>
+  <div id="away" hidden><section role="dialog" aria-labelledby="awayh"><h2 id="awayh">おかえりなさい</h2><p id="awaytext"></p><p id="awaycoins"></p><button id="awayok" class="main">受け取る</button></section></div>
+  <div id="load"><p id="loadtext">開店準備中</p><i><span id="bar"></span></i></div>
+</main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
