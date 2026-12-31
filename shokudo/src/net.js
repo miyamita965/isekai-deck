@@ -1,6 +1,8 @@
 // プレイヤーどうしのつながり。専用のサーバーは持たず、公開の中継サーバー（MQTT）に「最後の内容」を残す。
 //  shop/<店ID>        … 店の姿。持ち主が不在でも、残った内容で訪問できる
 //  mail/<宛先>/<差出人> … いいね・差し入れの「累計」。同じものが何度届いても、増えた分だけ数える
+//  hello/<店ID>       … 「今つないだ」という合図（残さない）。聞いた人が、知っている店と預かった手紙を送り直す。
+//                      これで、内容を残さない中継サーバーでも、互いに開いていれば見える
 // どれも店ごとの鍵で署名する。だから、別の人の端末が代わりに書き戻しても、中身は書き換えられない。
 export const HUBS = [['wss://mqtt.eclipseprojects.io:443/mqtt'], ['wss://public.cloud.shiftr.io:443', 'public', 'public'], ['wss://broker.emqx.io:8084/mqtt'], ['wss://broker.hivemq.com:8884/mqtt'], ['wss://test.mosquitto.org:8081/mqtt']];
 const PRE = 'shokudo/1/', DAY = 864e5, KEEP = 30 * DAY, MAX_SHOPS = 200, ALG = { name: 'ECDSA', namedCurve: 'P-256' }, SIG = { name: 'ECDSA', hash: 'SHA-256' };
@@ -35,8 +37,17 @@ export function createNet({ connect, hubs = HUBS, me, shops = {}, on, now = Date
   const put = (l, topic, raw) => { if (l.ok) try { l.c.publish(topic, raw, { qos: 1, retain: true }); } catch { /* つなぎ直しで送る */ } };
   const spread = (topic, raw) => links.forEach(l => put(l, topic, raw));
 
+  function greet(l, id) { // 来た人に教える。続けて来ても、まとめて答える
+    for (const [t, raw] of outbox) if (t.startsWith(PRE + 'mail/' + id + '/')) put(l, t, raw);
+    if (l.told) return; const from = now(); if (mine) put(l, T.shop(me.id), mine);
+    l.told = setTimeout(() => {
+      l.told = 0; let n = 0; for (const [k, r] of known) if (k !== me.id && r.t > now() - KEEP && !(l.heard.get(k) >= from) && n++ < 20) put(l, T.shop(k), r.raw);
+    }, patch * (0.15 + Math.random() * 0.35));
+  }
   async function take(topic, raw, l) {
     const p = topic.slice(PRE.length).split('/');
+    if (p[0] === 'hello') { if (isId(p[1]) && p[1] !== me.id && l) greet(l, p[1]); return; }
+    if (p[0] === 'shop' && l) l.heard.set(p[1], now());
     if (p[0] === 'shop' && isId(p[1]) && p.length === 2) {
       const old = known.get(p[1]); if (old && old.raw === raw) { l?.has.set(p[1], old.t); return; }
       const m = await open(topic, raw, now()); if (!m) return; l?.has.set(m.id, m.o.t);
@@ -50,22 +61,25 @@ export function createNet({ connect, hubs = HUBS, me, shops = {}, on, now = Date
     let n = 0; for (const [id, r] of known) if (id !== me.id && r.t > now() - KEEP && (l.has.get(id) ?? 0) < r.t && n++ < 40) put(l, T.shop(id), r.raw);
   }
   function link([url, username, password]) {
-    const l = { ok: false, has: new Map(), url }; links.push(l);
+    const l = { ok: false, has: new Map(), heard: new Map(), kept: 0, live: 0, url }; links.push(l);
     try { l.c = connect(url, { clientId: 'k' + [...crypto.getRandomValues(new Uint8Array(8))].map(v => v.toString(16).padStart(2, '0')).join(''), clean: true, reconnectPeriod: 8000, connectTimeout: 9000, keepalive: 30, ...(username ? { username, password } : {}) }); } catch { return; }
-    l.c.on('connect', () => l.c.subscribe([PRE + 'shop/+', PRE + 'mail/' + me.id + '/+'], { qos: 1 }, e => {
+    l.c.on('connect', () => l.c.subscribe([PRE + 'shop/+', PRE + 'mail/' + me.id + '/+', PRE + 'hello/+'], { qos: 1 }, e => {
       if (e || closed) return; l.ok = true; l.has.clear(); on.state();
       if (mine) put(l, T.shop(me.id), mine); for (const [t, raw] of outbox) put(l, t, raw);
+      l.c.publish(PRE + 'hello/' + me.id, '1', { qos: 1 });
       clearTimeout(l.fix); l.fix = setTimeout(() => repair(l), patch * (0.7 + Math.random() * 0.6));
     }));
     l.c.on('close', () => { if (l.ok) { l.ok = false; on.state(); } }); l.c.on('error', () => {});
-    l.c.on('message', (t, buf) => { if (load > 400 || buf.length > 2500 || !buf.length) return; load++; take(t, TD.decode(buf), l).catch(() => {}).finally(() => { load--; }); });
+    l.c.on('message', (t, buf, pk) => { if (t.startsWith(PRE + 'shop/') && !t.endsWith(me.id)) pk.retain ? l.kept++ : l.live++; if (load > 400 || buf.length > 2500 || !buf.length) return; load++; take(t, TD.decode(buf), l).catch(() => {}).finally(() => { load--; }); });
   }
   let stamp = 0; const tick = () => (stamp = Math.max(now(), stamp + 1));
   net.ready = (async () => { for (const id in shops) if (isId(id) && typeof shops[id]?.raw === 'string') await take(T.shop(id), shops[id].raw); if (!closed) hubs.forEach(link); })();
   net.post = async body => { const t = tick(); mine = await seal(me, T.shop(me.id), { ...body, t }); known.set(me.id, { t, raw: mine }); spread(T.shop(me.id), mine); };
   net.mail = async (to, body) => { const topic = T.mail(to, me.id), raw = await seal(me, topic, { ...body, to, t: tick() }); outbox.set(topic, raw); spread(topic, raw); };
   net.leave = async () => { await net.post({ gone: 1 }); await new Promise(r => setTimeout(r, 600)); net.close(); };
+  net.search = () => { for (const l of links) if (l.ok) l.c.publish(PRE + 'hello/' + me.id, '1', { qos: 1 }); };
+  net.status = () => links.map(l => ({ name: new URL(l.url).hostname, ok: l.ok, kept: l.kept, live: l.live }));
   net.cache = () => Object.fromEntries([...known].filter(([id]) => id !== me.id).sort((a, b) => b[1].t - a[1].t).slice(0, 80));
-  net.close = () => { closed = true; for (const l of links) { l.ok = false; clearTimeout(l.fix); l.c?.end(true); } };
+  net.close = () => { closed = true; for (const l of links) { l.ok = false; clearTimeout(l.fix); clearTimeout(l.told); l.c?.end(true); } };
   return net;
 }

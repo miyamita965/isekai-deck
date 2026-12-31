@@ -37,6 +37,16 @@ test('やめた店は消え、ほかの端末が復活させない', async () =>
   const b = await broker(), a = await player([b]); await a.net.post(body(5)); const c = await player([b]); assert.ok(await until(() => c.shops[a.me.id])); await a.net.leave(); assert.ok(await until(() => c.gone.includes(a.me.id))); await until(() => false, 300);
   const d = await player([b]); await until(() => false, 300); assert.equal(d.shops[a.me.id], undefined); c.net.close(); d.net.close(); await b.stop();
 });
+test('内容を残さない中継サーバーでも、両方が開いていれば互いに見える', async () => {
+  const b = await broker(0, false), a = await player([b]); await a.net.post(body(6)); await until(() => false, 200); // PC が先
+  const c = await player([b]); await c.net.post(body(7)); // スマホが後
+  assert.ok(await until(() => a.shops[c.me.id]), '先の人から後の人が見えない'); assert.ok(await until(() => c.shops[a.me.id]), '後の人から先の人が見えない');
+  a.net.close(); const d = await player([b]); assert.ok(await until(() => d.shops[a.me.id], 6000), '見た人が代わりに教えてくれない'); c.net.close(); d.net.close(); await b.stop();
+});
+test('内容を残さない中継サーバーでも、不在中の差し入れは次に会ったとき届く', async () => {
+  const b = await broker(0, false), key = await newKey(), a = await player([b], key); await a.net.post(body(1)); const c = await player([b]); assert.ok(await until(() => c.shops[a.me.id])); a.net.close(); await until(() => false, 100);
+  await c.net.mail(a.me.id, { v: 1, name: [2, 0, 0], l: 0, g: 1, k: 'stew' }); await until(() => false, 150); const a2 = await player([b], key); assert.ok(await until(() => a2.mail.length)); a2.net.close(); c.net.close(); await b.stop();
+});
 test('一部の中継サーバーが止まっていても遊べる', async () => {
   const b = await broker(), dead = { url: 'ws://127.0.0.1:9' }, me = await identity(await newKey()); let up = 0; const n = createNet({ connect: mqtt.connect, hubs: [[dead.url], [b.url]], me, on: { shop() {}, gone() {}, mail() {}, state() { up = n.up; } } });
   assert.ok(await until(() => up === 1)); n.close(); await b.stop();

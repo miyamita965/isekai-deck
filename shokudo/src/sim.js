@@ -1,7 +1,7 @@
 // 店の中の動き。描画とは切り離してあり、Node だけでも動かして確かめられる。
-import { ITEMS, SEATS, PASS, SPOT, shown } from './layout.js?v=3';
-import { makeNav } from './path.js?v=3';
-import { eatTime, guestGap } from './game.js?v=3';
+import { ITEMS, SEATS, PASS, SPOT, shown } from './layout.js?v=4';
+import { makeNav } from './path.js?v=4';
+import { eatTime, guestGap } from './game.js?v=4';
 
 export const CAST = [
   { id: 'bard', name: 'バルド', role: '料理長', model: 'Barbarian', tex: 'barbarian', color: '#5b7fa6',

@@ -1,6 +1,6 @@
 // 店の名前、いいね・差し入れの数え方、足あと。通信そのものは net.js。
-import { clean, perMinute, DISHES } from './game.js?v=3';
-import { isId } from './net.js?v=3';
+import { clean, perMinute, DISHES } from './game.js?v=4';
+import { isId } from './net.js?v=4';
 // 名前は言葉の組み合わせだけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['ひだまり', 'まんぷく', 'ほしぞら', 'こがね', 'きまぐれ', 'のんびり', 'まよなか', 'はらぺこ', 'みなと', 'もりの', 'ゆうやけ', 'こもれび', 'いちばん', 'かくれが', 'ぽかぽか', 'たびびと'],
