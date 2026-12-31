@@ -1,14 +1,16 @@
 // 体の動き。1/60秒ずつ進める。入力 i: { mx, mz: 左右・前後(-1〜1), yaw: 向き, jump, slide: 押しているか }
-import { hit, topAt, RAD, TALL, LOW, HALF } from './world.js?v=1';
-export const DT = 1 / 60, GRAV = 20, JUMP = 8.4, REACH = 2.1, STEP = 0.5, SPEED = 8.4;
+import { hit, topAt, env, inWater, onIce, RAD, TALL, LOW, HALF } from './world.js?v=2';
+export const DT = 1 / 60, JUMP = 8.4, REACH = 2.1, STEP = 0.5, SPEED = 8.4;
 
-export const body = (x = 0, y = 0, z = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, ground: false, coyote: 0, buf: 0, held: false, slideHeld: false, slide: 0, h: TALL, wall: null, wallT: 1.15, lastWall: null, climb: null, lock: 0, ev: [] });
+export const body = (x = 0, y = 0, z = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, ground: false, coyote: 0, buf: 0, held: false, slideHeld: false, slide: 0, h: TALL, wall: null, wallT: 1.15, lastWall: null, climb: null, lock: 0, ev: [], dash: null, hook: null, hide: 0, guard: 0, slow: 0, lunge: 0 });
 const LIM = HALF - RAD - 0.02;
 
 export function step(p, i, speed = SPEED, dt = DT) {
-  p.ev.length = 0; p.yaw = i.yaw;
+  p.ev.length = 0; p.yaw = i.yaw; for (const k of ['hide', 'guard', 'slow', 'lunge']) if (p[k] > 0) p[k] -= dt;
+  if (p.slow > 0) speed *= 0.55; if (inWater(p)) speed *= 0.62;
   if (i.jump && !p.held) p.buf = 0.14; p.held = i.jump; p.buf -= dt; p.coyote -= dt; p.lock -= dt;
   if (p.climb) return climbing(p, dt);
+  if (p.hook && hooked(p, dt)) return; if (p.dash && dashing(p, dt)) return;
   const s = Math.sin(i.yaw), c = Math.cos(i.yaw), len = Math.hypot(i.mx, i.mz), q = len > 1 ? 1 / len : 1; // yaw=0 は -z 向き
   const wx = (i.mx * c - i.mz * s) * q, wz = (-i.mx * s - i.mz * c) * q;
 
@@ -21,7 +23,7 @@ export function step(p, i, speed = SPEED, dt = DT) {
 
   if (p.ground) {
     if (p.slide > 0) { const f = Math.exp(-0.9 * dt); p.vx = p.vx * f + wx * 5 * dt; p.vz = p.vz * f + wz * 5 * dt; }
-    else { const v = p.h === LOW ? speed * 0.55 : speed, a = Math.min(1, dt * (len > 0.05 ? 11 : 14)); p.vx += (wx * v - p.vx) * a; p.vz += (wz * v - p.vz) * a; }
+    else { const v = p.h === LOW ? speed * 0.55 : speed, a = Math.min(1, dt * (onIce(p) ? (len > 0.05 ? 2.4 : 0.9) : len > 0.05 ? 11 : 14)); p.vx += (wx * v - p.vx) * a; p.vz += (wz * v - p.vz) * a; }
   } else if (!p.wall && len > 0.05) {
     const a = 17 * dt; p.vx += wx * a; p.vz += wz * a; const n = Math.hypot(p.vx, p.vz), m = Math.max(speed, Math.min(sp, speed * 1.4)); if (n > m) { p.vx *= m / n; p.vz *= m / n; }
   }
@@ -32,9 +34,19 @@ export function step(p, i, speed = SPEED, dt = DT) {
       p.vx += p.wall.x * 6.5; p.vz += p.wall.z * 6.5; p.vy = 7.9; p.lastWall = p.wall; p.wall = null; p.lock = 0.18; p.buf = 0; p.ev.push('walljump');
     } else if (p.coyote > 0 && (p.h === TALL || !hit(p.x, p.y + 0.01, p.z, TALL))) { p.vy = JUMP; p.ground = false; p.coyote = 0; p.slide = 0; p.buf = 0; p.ev.push('jump'); }
   }
-  if (!p.ground && !p.wall) p.vy = Math.max(-32, p.vy - GRAV * dt);
+  if (!p.ground && !p.wall) p.vy = Math.max(-32, p.vy - env.grav * dt);
   if (len > 0.3 && ledge(p, wx, wz)) return;
   move(p, dt);
+}
+
+// 突進: 短い間、まっすぐ進む
+function dashing(p, dt) { const d = p.dash; d.t -= dt; p.vx = d.x; p.vz = d.z; p.vy = Math.max(0, p.vy); if (d.t <= 0) { p.dash = null; p.vx *= 0.6; p.vz *= 0.6; } if (ledge(p, d.x, d.z)) { p.dash = null; return true; } move(p, dt); return true; }
+// かぎなわ: かけた所へ引っぱられる
+function hooked(p, dt) {
+  const h = p.hook, dx = h.x - p.x, dy = h.y - p.y - 0.9, dz = h.z - p.z, d = Math.hypot(dx, dy, dz), ox = p.x, oy = p.y, oz = p.z; h.t -= dt;
+  if (d < 1.2 || h.t <= 0) { p.hook = null; p.vy = 6.5; const n = Math.hypot(p.vx, p.vz) || 1, k = Math.min(1, 8 / n); p.vx *= k; p.vz *= k; return false; }
+  const v = 21; p.ground = false; p.vx = dx / d * v; p.vy = dy / d * v; p.vz = dz / d * v; if (ledge({ ...p, vy: 0, ev: [], buf: 0 }, dx, dz) && (p.vy = 0, ledge(p, dx, dz))) { p.hook = null; return true; }
+  move(p, dt); if (Math.hypot(p.x - ox, p.y - oy, p.z - oz) < 0.08) h.t = 0; return true;
 }
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];

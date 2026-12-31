@@ -1,10 +1,12 @@
 // 画面と操作
-import { CHARS, loadAssets, createView } from './view.js?v=1';
-import { createSession, clean, MAX } from './session.js?v=1';
-import { openNet, rid, HUBS } from './net.js?v=1';
-import { MODES, ranking } from './rules.js?v=1';
-import { DT } from './phys.js?v=1';
-import { play, snd, wake } from './sound.js?v=1';
+import { CHARS, loadAssets, createView } from './view.js?v=2';
+import { createSession, clean, MAX } from './session.js?v=2';
+import { openNet, rid, HUBS } from './net.js?v=2';
+import { MODES, ranking } from './rules.js?v=2';
+import { DT } from './phys.js?v=2';
+import { SKILLS } from './skills.js?v=2';
+import { STAGES, COUNT, stage } from './world.js?v=2';
+import { play, snd, wake } from './sound.js?v=2';
 
 const $ = id => document.getElementById(id), show = (id, v) => { $(id).hidden = !v; }, text = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
 const store = { get(k, d) { try { return localStorage.getItem('yaneoni_' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('yaneoni_' + k, v); } catch { /* 保存なしで続ける */ } } };
@@ -18,7 +20,8 @@ const look = { yaw: 0, pitch: 0 }, keys = new Set(), stick = { id: null, x: 0, y
 
 // ---- 最初の画面
 $('name').value = me.name; $('sens').value = sens; $('snd').checked = snd.on;
-$('chars').append(...CHARS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); r.type = 'radio'; r.name = 'look'; r.id = 'look' + i; r.checked = i === me.look; r.onchange = () => { me.look = i; store.set('look', i); }; s.textContent = c.n; s.style.setProperty('--c', c.c); l.append(r, s); return l; }));
+$('chars').append(...CHARS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); r.type = 'radio'; r.name = 'look'; r.id = 'look' + i; r.checked = i === me.look; r.onchange = () => { me.look = i; store.set('look', i); about(); }; s.textContent = c.n; s.style.setProperty('--c', c.c); l.append(r, s); return l; }));
+function about() { const k = SKILLS[me.look]; $('about').replaceChildren(Object.assign(document.createElement('b'), { textContent: '特技 ' + k.n }), '　' + k.d); } about();
 $('name').onchange = () => { me.name = clean($('name').value) || me.name; $('name').value = me.name; store.set('name', me.name); };
 $('sens').oninput = () => { sens = +$('sens').value; store.set('sens', sens); }; $('snd').onchange = () => { snd.on = $('snd').checked; store.set('snd', snd.on ? '1' : '0'); };
 const say = s => { text('msg', s); show('msg', !!s); };
@@ -36,15 +39,17 @@ async function enter(code, pub = false) {
         sess = make(net, pub); early.forEach(m => sess.receive(m)); break;
       }
     } else sess = make(null, false);
-    X = sess; if (local) window.game = { X, look, keys, V }; say(''); show('home', false); show('hud', true); text('room', !code ? 'ひとり' : pub ? 'みんなの広場' : 'あいことば ' + code); show('invite', !!code && !pub); show('rules', !pub); setMenu(false); syncCfg();
+    X = sess; V.setStage(stage); if (local) window.game = { X, look, keys, V }; say(''); show('home', false); show('hud', true); $('skname').textContent = SKILLS[me.look].n; text('room', !code ? 'ひとり' : pub ? 'みんなの広場' : 'あいことば ' + code); show('invite', !!code && !pub); show('rules', !pub); setMenu(false); syncCfg();
     look.pitch = 0; look.yaw = Math.atan2(X.p.x, X.p.z); if (!touch) grabMouse();
   } catch (e) { console.warn(e); if (my === busy) say('つながりませんでした。通信を確かめて、もう一度試してください。'); }
   lock(false);
 }
 const RULE = { r: 'にげろ', o: '鬼', i: 'こおった' };
 function make(net, pub) {
-  return createSession({ net, me: { id: net ? net.id : rid(10), ...me }, pub, cfg: { m: store.get('mode', 'auto'), b: +store.get('bots', 4) }, on: {
+  return createSession({ net, me: { id: net ? net.id : rid(10), ...me }, pub, cfg: { m: store.get('mode', 'auto'), b: +store.get('bots', 4), s: store.get('stage', 'auto') }, on: {
     join: n => toast(n + 'さんが来ました'), leave: n => toast(n + 'さんが出ました'), old: () => show('update', true), touch: () => { V.grab(); play.tag(); },
+    stage: st => V.setStage(st),
+    skill: (id, k, w) => { const mine = id === X.me.id; if (k === 3) play.roar(); else if (mine) play.skill(); if (!mine || k !== 4) V.burst(w.x, w.y + 1, w.z, CHARS[k].c, 14, 5, 0.12); if (!mine && Math.hypot(w.x - X.p.x, w.z - X.p.z) < 14) toast(X.nameOf(id) + 'の' + SKILLS[k].n); }, slowed: () => toast('おたけびで足がすくんだ', true), dodge: () => { toast('ギリギリかわした', true); play.dodge(); },
     spawn: () => { look.yaw = X.p.yaw; look.pitch = 0; acc = 0; from = { ...X.p }; show('result', false); },
     phase: ph => { show('result', ph === 'end'); if (ph === 'play') play.go(); if (ph === 'end') { play.end(); result(); } },
     role: (id, a, b) => {
@@ -58,8 +63,8 @@ async function quit() { const x = X; busy++; X = null; show('hud', false); show(
 
 // ---- あそび方の設定（だれでも変えられる。みんなの広場では自動）
 const tap = (id, f) => { $(id).onclick = f; };
-$('mode').onchange = () => { store.set('mode', $('mode').value); X?.setCfg({ m: $('mode').value }); }; $('bots').onchange = () => { store.set('bots', $('bots').value); X?.setCfg({ b: +$('bots').value }); };
-function syncCfg() { const c = X?.S?.cfg; if (!c || !$('rules').contains(document.activeElement)) { $('mode').value = c ? c.m : 'auto'; $('bots').value = c ? c.b : 4; } }
+$('mode').onchange = () => { store.set('mode', $('mode').value); X?.setCfg({ m: $('mode').value }); }; $('stage').onchange = () => { store.set('stage', $('stage').value); X?.setCfg({ s: $('stage').value }); }; $('bots').onchange = () => { store.set('bots', $('bots').value); X?.setCfg({ b: +$('bots').value }); };
+function syncCfg() { const c = X?.S?.cfg; if (!c || !$('rules').contains(document.activeElement)) { $('mode').value = c ? c.m : 'auto'; $('bots').value = c ? c.b : 4; $('stage').value = c ? c.s : 'auto'; } }
 tap('open', () => setMenu(true)); tap('back', () => { setMenu(false); if (!touch) grabMouse(); }); tap('quit', quit); tap('reload', () => location.reload());
 tap('invite', async () => { const c = X.net.code; try { await navigator.clipboard.writeText(c); toast('あいことばをコピーしました'); } catch { toast('あいことば ' + c); } });
 function setMenu(v) { menu = v; show('menu', v); if (v) { syncCfg(); keys.clear(); btn.jump = btn.slide = false; stick.id = drag.id = null; stick.x = stick.y = 0; drawStick(); if (document.pointerLockElement) document.exitPointerLock(); } }
@@ -71,7 +76,10 @@ document.addEventListener('pointerlockchange', () => { const l = document.pointe
 const turn = (dx, dy, k) => { look.yaw -= dx * k * sens; look.pitch = Math.max(-1.45, Math.min(1.45, look.pitch - dy * k * sens)); };
 document.addEventListener('mousemove', e => { if (locked && Math.abs(e.movementX) < 400) turn(e.movementX, e.movementY, 0.00045); });
 const KEY = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r', Space: 'jump', ShiftLeft: 'slide', ShiftRight: 'slide', KeyC: 'slide' };
-addEventListener('keydown', e => { if (!X) return; if (e.code === 'Escape' && !e.repeat && !locked) { setMenu(!menu); return; } if (menu) return; if (KEY[e.code]) { keys.add(KEY[e.code]); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => keys.clear());
+addEventListener('keydown', e => { if (!X) return; if (e.code === 'Escape' && !e.repeat && !locked) { setMenu(!menu); return; } if (menu) return; if (e.code === 'KeyE' && !e.repeat) doSkill(); if (e.code === 'KeyF' && !e.repeat) doLunge(); if (KEY[e.code]) { keys.add(KEY[e.code]); e.preventDefault(); } }); addEventListener('keyup', e => keys.delete(KEY[e.code])); addEventListener('blur', () => keys.clear());
+const doSkill = () => { if (X && !menu) X.skill(look.yaw, look.pitch) || (X.left('skill') > 0 || play.tick()); }, doLunge = () => { if (X && !menu && X.lunge(look.yaw)) { V.grab(); play.lunge(); } };
+for (const [id, f] of [['skill', doSkill], ['lunge', doLunge]]) $(id).addEventListener('pointerdown', e => { f(); e.preventDefault(); });
+scene.addEventListener('mousedown', e => { if (!locked) return; if (e.button === 0) doLunge(); if (e.button === 2) doSkill(); });
 scene.addEventListener('pointerdown', e => {
   if (!X || menu) return; wake(); if (e.pointerType === 'mouse' && !locked) grabMouse();
   if (e.pointerType !== 'mouse' && e.clientX < innerWidth * 0.42 && stick.id === null) Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 }); else if (drag.id === null && !locked) Object.assign(drag, { id: e.pointerId, x: e.clientX, y: e.clientY }); else return;
@@ -97,18 +105,24 @@ function result() {
   const S = X.S, r = S.P[X.me.id]?.r, L = ranking(S), tag = S.md === 'tag'; text('rtitle', tag ? (r === 'o' ? '鬼のまま終わった' : 'にげきった') : S.win === 'o' ? '鬼の勝ち' : 'にげた人の勝ち'); text('rsub', tag ? '鬼だった時間が短い順' : S.md === 'grow' ? '長くにげた順' : 'こおった回数が少ない順');
   $('rank').replaceChildren(...L.slice(0, 8).map(p => { const li = document.createElement('li'), n = document.createElement('b'), v = document.createElement('span'); n.textContent = X.nameOf(p.id); v.textContent = S.md === 'ice' ? (p.r === 'o' ? '鬼' : p.s + '回') : Math.round(p.s) + '秒'; li.className = p.id === X.me.id ? 'me' : ''; li.append(n, v); return li; }));
 }
-let lastBeep = 0, beatAt = 0, hudAt = 0;
+let spurting = false, tickAt = 0, lastBeep = 0, beatAt = 0, hudAt = 0;
 function hud(t) {
   const S = X.S, now = Date.now(); if (t - hudAt < 90) return; hudAt = t; const left = S ? Math.max(0, Math.ceil((S.end - now) / 1000)) : 0, r = X.role(X.me.id), live = S && (S.ph === 'play' || S.ph === 'ready');
   text('time', !S ? 'じゅんび中' : S.ph === 'wait' ? '相手をまっています' : S.ph === 'end' ? `次まで ${left}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`); text('rule', S && live ? MODES[S.md].name : ''); text('role', live ? RULE[r] : 'じゆうに走ろう'); $('role').dataset.r = live ? r : '';
   const all = [{ id: X.me.id, name: X.me.name, look: X.me.look, my: 1 }, ...X.others()], pv = all.map(o => o.id + X.role(o.id) + o.name).join() + S?.ph;
   if ($('who').dataset.k !== pv) { $('who').dataset.k = pv; $('who').replaceChildren(...all.map(o => { const d = document.createElement('i'); d.style.setProperty('--c', CHARS[o.look].c); d.dataset.r = live ? X.role(o.id) : ''; d.title = o.name; d.textContent = [...o.name][0]; if (o.my) d.className = 'my'; return d; })); }
   text('ping', X.net ? `${X.peers.size + 1}人 ｜ 中継 ${X.net.up}/${X.net.total}` : 'ひとり用');
-  const ready = S?.ph === 'ready'; show('count', ready); show('blind', ready && r === 'o'); if (ready) { text('num', String(left)); text('how', r === 'o' ? '目をかくして数えています。きみが鬼' : `${MODES[S.md].name}　${MODES[S.md].how}`); if (left !== lastBeep && left <= 3 && left > 0) play.beep(); lastBeep = left; }
-  // 一番近い相手の向き。逃げる側は鬼、鬼は逃げる人
-  let best = null, bd = 1e9; const p = X.p; if (S?.ph === 'play') for (const o of X.others()) { const k = X.role(o.id); if (r === 'o' ? k !== 'r' : r === 'r' ? k !== 'o' : k !== 'r') continue; const d = Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z); if (d < bd) { bd = d; best = o; } }
-  show('arrow', !!best); if (best) { const a = Math.atan2(best.x - p.x, -(best.z - p.z)) + look.yaw; $('arrow').style.transform = `rotate(${a}rad)`; $('arrow').dataset.r = r; $('dist').style.transform = `rotate(${-a}rad)`; text('dist', Math.round(bd) + 'm'); }
-  const fear = r === 'r' && best ? Math.max(0, 1 - bd / 16) : 0; $('fear').style.opacity = fear * 0.9; if (fear > 0.05 && t > beatAt) { beatAt = t + 950 - fear * 550; play.beat(0.15 + fear * 0.45); } $('ice').hidden = !(live && r === 'i');
+  const ready = S?.ph === 'ready'; show('count', ready); show('blind', ready && r === 'o'); if (ready) { text('num', String(left)); const T = STAGES[S.st % COUNT]; text('place', T.name); text('tip', T.tip); text('how', r === 'o' ? '目をかくして数えています。きみが鬼' : `${MODES[S.md].name}　${MODES[S.md].how}`); if (left !== lastBeep && left <= 3 && left > 0) play.beep(); lastBeep = left; }
+  // 相手の向きと距離。逃げる側には鬼全員、鬼には近い順に3人
+  const p = X.p, dist = o => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z), want = r === 'r' ? 'o' : 'r', L = S?.ph === 'play' ? X.others().filter(o => X.role(o.id) === want && !(X.fx(o.id) & 1)).map(o => [dist(o), o]).sort((a, b) => a[0] - b[0]).slice(0, r === 'r' ? 7 : r === 'o' ? 3 : 1) : [], box = $('arrows'), best = L[0], bd = best ? best[0] : 1e9;
+  while (box.children.length < L.length) { const a = document.createElement('i'); a.append(document.createElement('span')); box.append(a); }
+  const used = []; [...box.children].forEach((e, i) => { const q = L[i]; e.hidden = !q; if (!q) return; const o = q[1], a = Math.atan2(o.x - p.x, -(o.z - p.z)) + look.yaw, dy = o.y - p.y; const lap = used.filter(u => Math.cos(u - a) > 0.93).length; used.push(a); e.style.transform = `rotate(${a}rad) scale(${i ? 0.8 : 1.1})`; e.style.setProperty('--o', lap * 64 + 'px'); // 同じ方向の矢印は外へずらす
+    e.style.opacity = i && q[0] > 25 ? 0.55 : 1; e.dataset.r = r; const s = e.firstChild, t = Math.round(q[0]) + 'm' + (dy > 2 ? '↑' : dy < -2 ? '↓' : ''); s.style.transform = `rotate(${-a}rad)`; if (s.textContent !== t) s.textContent = t; });
+  // 特技、とびつき、鬼パワー、ラストスパート
+  const on = S?.ph === 'play' && r === 'o'; show('lunge', on); for (const k of ['skill', 'lunge']) { const l = X.left(k); $(k).style.setProperty('--p', l / X.total(k)); $(k).classList.toggle('wait', l > 0); }
+  let hot = on ? X.heat(X.me.id) : 0; if (r !== 'o') for (const o of X.others()) hot = Math.max(hot, X.heat(o.id)); show('power', S?.ph === 'play'); $('power').style.setProperty('--h', hot); $('power').classList.toggle('max', hot >= 1);
+  const last30 = X.spurt(); $('hud').classList.toggle('spurt', last30); if (last30 && !spurting) { play.alarm(); toast(r === 'o' ? 'のこり30秒。鬼がパワーアップ' : 'のこり30秒。鬼が速くなる', true); } spurting = last30; if (last30 && left !== tickAt) { tickAt = left; if (left > 0) play.tick(); }
+  const fear = r === 'r' && best ? Math.max(0, 1 - bd / 18) : 0; $('fear').style.opacity = fear * 0.9; if (fear > 0.05 && t > beatAt) { beatAt = t + 950 - fear * 550; play.beat(0.15 + fear * 0.45); } $('ice').hidden = !(live && r === 'i');
 }
 
 let last = 0, acc = 0, from = null, stepAt = 0;
@@ -120,7 +134,7 @@ function frame(t) {
   X.frame(); const k = acc / DT, far = Math.hypot(p.x - from.x, p.z - from.z) > 2, r = X.role(X.me.id), at = far ? p : { ...p, x: from.x + (p.x - from.x) * k, y: from.y + (p.y - from.y) * k, z: from.z + (p.z - from.z) * k }, sp = Math.hypot(p.vx, p.vz);
   if ((p.ground && p.slide <= 0 || p.wall) && sp > 2) { stepAt -= dt * sp; if (stepAt < 0) { stepAt = 2.5; play.step(); } }
   const live = X.S?.ph === 'play'; V.first(at, look, dt, { look: X.me.look, role: X.S && X.S.ph !== 'wait' ? r : '' });
-  V.setPeople(X.others().map(o => ({ id: o.id, x: o.x, y: o.y, z: o.z, a: o.a, pose: o.pose, name: o.name, look: o.look, role: X.S && X.S.ph !== 'wait' ? X.role(o.id) : 'r', floor: X.floor(o) })), dt, o => live && (r === 'o' || o.role === 'i' || o.role === 'o')); hud(t); V.render(dt);
+  V.setPeople(X.others().map(o => ({ id: o.id, x: o.x, y: o.y, z: o.z, a: o.a, pose: o.pose, name: o.name, look: o.look, role: X.S && X.S.ph !== 'wait' ? X.role(o.id) : 'r', floor: X.floor(o), fx: X.fx(o.id), heat: X.heat(o.id), veil: !!(X.fx(o.id) & 1) && X.role(o.id) !== r && Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z) > 3.5 })), dt, o => live && (r === 'o' || o.role === 'i' || o.role === 'o')); hud(t); V.render(dt);
 }
 requestAnimationFrame(frame);
 document.fonts?.load('900 44px "M PLUS Rounded 1c"', 'あ鬼').catch(() => {});

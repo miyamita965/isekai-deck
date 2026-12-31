@@ -16,7 +16,7 @@ export function pickHubs(hubs, masks) {
 export async function openNet({ connect, code, onMsg, hubs = HUBS, id = rid(10), timeout = 16000 }) {
   const b = await C.importKey('raw', TE.encode(code), 'PBKDF2', false, ['deriveBits']);
   const k = new Uint8Array(await C.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: TE.encode('yaneoni-1'), iterations: 100000 }, b, 384));
-  const key = await C.importKey('raw', k.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), topic = 'yaneoni/1/' + hexOf(k.slice(32));
+  const key = await C.importKey('raw', k.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), topic = 'yaneoni/2/' + hexOf(k.slice(32));
   const links = [], seen = new Set(), got = new Set(), wait = new Map(), masks = new Map(), sent = new Map(); let seq = 0, closed = false, timer;
 
   async function pack(m) {
@@ -31,7 +31,7 @@ export async function openNet({ connect, code, onMsg, hubs = HUBS, id = rid(10),
     for (const l of up) if (!use || use.includes(l.i)) put(l, p);
   }
   async function receive(l, buf) {
-    if (closed || !buf || buf.length < 30 || buf.length > 8000) return;
+    if (closed || !buf || buf.length < 30 || buf.length > 9000) return;
     const u = new Uint8Array(buf), n = hexOf(u.slice(0, 12)), at = sent.get(n);
     if (at) { l.rtt += (Date.now() - at - l.rtt) * 0.2; return; } // 自分の送信が戻るまでの時間で、中継の速さを測る
     if (seen.has(n)) return; seen.add(n); if (seen.size > 6000) { let i = 0; for (const x of seen) { if (i++ > 3000) break; seen.delete(x); } }
