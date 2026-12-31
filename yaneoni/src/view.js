@@ -2,7 +2,7 @@
 import * as THREE from '../../shokudo/vendor/three.module.js';
 import { GLTFLoader } from '../../shokudo/vendor/GLTFLoader.js';
 import { clone } from '../../shokudo/vendor/SkeletonUtils.js';
-import { boxes, HALF, env, COUNT } from './world.js?v=2';
+import { boxes, HALF, env, COUNT } from './world.js?v=3';
 
 const DIR = '../shokudo/assets/';
 // 選べるキャラ。色は一人称の手にも使う

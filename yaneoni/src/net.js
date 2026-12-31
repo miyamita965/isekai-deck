@@ -16,7 +16,7 @@ export function pickHubs(hubs, masks) {
 export async function openNet({ connect, code, onMsg, hubs = HUBS, id = rid(10), timeout = 16000 }) {
   const b = await C.importKey('raw', TE.encode(code), 'PBKDF2', false, ['deriveBits']);
   const k = new Uint8Array(await C.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: TE.encode('yaneoni-1'), iterations: 100000 }, b, 384));
-  const key = await C.importKey('raw', k.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), topic = 'yaneoni/2/' + hexOf(k.slice(32));
+  const key = await C.importKey('raw', k.slice(0, 32), 'AES-GCM', false, ['encrypt', 'decrypt']), topic = 'yaneoni/3/' + hexOf(k.slice(32));
   const links = [], seen = new Set(), got = new Set(), wait = new Map(), masks = new Map(), sent = new Map(); let seq = 0, closed = false, timer;
 
   async function pack(m) {

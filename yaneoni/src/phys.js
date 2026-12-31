@@ -1,5 +1,5 @@
 // 体の動き。1/60秒ずつ進める。入力 i: { mx, mz: 左右・前後(-1〜1), yaw: 向き, jump, slide: 押しているか }
-import { hit, topAt, env, inWater, onIce, RAD, TALL, LOW, HALF } from './world.js?v=2';
+import { hit, topAt, env, inWater, onIce, RAD, TALL, LOW, HALF } from './world.js?v=3';
 export const DT = 1 / 60, JUMP = 8.4, REACH = 2.1, STEP = 0.5, SPEED = 8.4;
 
 export const body = (x = 0, y = 0, z = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, yaw: 0, ground: false, coyote: 0, buf: 0, held: false, slideHeld: false, slide: 0, h: TALL, wall: null, wallT: 1.15, lastWall: null, climb: null, lock: 0, ev: [], dash: null, hook: null, hide: 0, guard: 0, slow: 0, lunge: 0 });

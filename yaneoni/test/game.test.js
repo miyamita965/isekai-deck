@@ -3,13 +3,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { broker } from '../../shokudo/tools/hub.mjs';
-import * as W from '../src/world.js?v=2';
-import * as P from '../src/phys.js?v=2';
-import * as B from '../src/bot.js?v=2';
-import * as K from '../src/skills.js?v=2';
-import * as R from '../src/rules.js?v=2';
-import { openNet, pickHubs } from '../src/net.js?v=2';
-import { createSession, clean } from '../src/session.js?v=2';
+import * as W from '../src/world.js?v=3';
+import * as P from '../src/phys.js?v=3';
+import * as B from '../src/bot.js?v=3';
+import * as E from '../src/rate.js?v=3';
+import * as K from '../src/skills.js?v=3';
+import * as R from '../src/rules.js?v=3';
+import { openNet, pickHubs } from '../src/net.js?v=3';
+import { createSession, clean } from '../src/session.js?v=3';
 const mqtt = createRequire(new URL('../../shokudo/package.json', import.meta.url))('mqtt');
 const go = (p, n, i) => { const ev = []; for (let k = 0; k < n; k++) { P.step(p, { mx: 0, mz: 0, yaw: 0, jump: false, slide: false, ...(typeof i === 'function' ? i(k) : i) }); ev.push(...p.ev); } return ev; };
 const sleep = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 8000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) return false; await sleep(20); } return true; };
@@ -56,6 +57,22 @@ test('鬼の作戦: 別々の相手を狙い、相手が1人ならはさみう�
   P1 = B.plan(L, [{ id: 'r', x: 0, y: 0, z: 20 }]); const hows = ['A', 'B'].map(i => P1.get(i).how).sort(); assert.deepEqual(hows, ['chase', 'flank']); const f = P1.get('A').how === 'flank' ? P1.get('A') : P1.get('B'); assert.ok(Math.hypot(f.goal.x, f.goal.z - 20) < 16); assert.equal(B.plan(L, []).size, 0);
 });
 test('鬼パワーは時間でたまり、タッチすると0にもどる', () => { const S = R.create('A', 1, { m: 'grow' }), ids = ['A', 'B', 'C']; R.tick(S, 0, ids); R.tick(S, 6001, ids); const o = ids.find(i => S.P[i].r === 'o'), v = ids.find(i => i !== o); assert.equal(R.heat(S, o, 6001), 0); assert.equal(R.heat(S, o, 40000), 1); const T = R.unwire(R.wire({ ...S, host: 'AAAAAAAAAA' }, 40000), 90000); assert.equal(T.st, S.st); R.touch(S, o, v, 40000); assert.equal(R.heat(S, o, 40000), 0); assert.ok(R.spurt(S, 100000)); let last = -1; for (let k = 0; k < 30; k++) { S.ph = 'end'; S.end = 0; R.tick(S, 1, ids); assert.notEqual(S.st % 4, last); last = S.st % 4; } });
+test('レート: 勝てば必ず上がり、負ければ下がる。鬼の役も公平に数える', () => {
+  const st = (md, win, P) => ({ md, win, P: Object.fromEntries(P.map(([r, s, first], i) => ['ABCD'[i], { r, s, first }])) }), up = (S, id, r = 1000) => { const j = E.judge(S, id); return E.change(r, [1000, 1000, 1000], j); };
+  let s = st('tag', '', [['r', 0], ['r', 10], ['r', 30], ['o', 80]]); assert.ok(up(s, 'A') > up(s, 'B') && up(s, 'B') > 0 && up(s, 'C') < 0 && up(s, 'D') < up(s, 'C')); assert.ok(up(s, 'A', 2500) >= 5 && up(s, 'D', 100) <= -2);
+  s = st('grow', 'o', [['o', 0, 1], ['o', 10], ['o', 40], ['o', 60]]); assert.ok(up(s, 'A') > 0 && up(s, 'D') > 0 && up(s, 'B') < 0); s = st('grow', 'r', [['o', 0, 1], ['r', 120], ['o', 40], ['o', 60]]); assert.ok(up(s, 'A') < 0 && up(s, 'B') > 0);
+  s = st('ice', 'r', [['o', 0, 1], ['r', 0], ['i', 2], ['r', 1]]); assert.ok(up(s, 'A') < 0 && up(s, 'B') > up(s, 'C') && up(s, 'C') > 0); assert.equal(E.judge(s, 'Z'), null);
+  assert.deepEqual(E.load('こわれた'), { r: 1000, g: 0, w: 0 }); assert.equal(E.load('{"r":1e99,"g":3,"w":2}').r, 5000); assert.equal(E.rankOf(0).name, 'ブロンズ'); assert.equal(E.rankOf(9999).name, '鬼神'); assert.ok(E.change(1000, [1600], { score: 1, win: true }) > E.change(1000, [800], { score: 1, win: true }));
+});
+test('別々に始まった試合が1つにまとまったら、ステージもそろう', () => {
+  let t = 1e6; const seen = [], net = { id: 'BBBBBBBBBB', mask: 1, send: async () => {}, tell() {}, forget() {}, close() {} }, X = createSession({ net, me: { id: net.id, name: 'い', look: 0, rate: 1000 }, pub: true, now: () => t, on: { stage: s => seen.push(s) } }), run = s => { for (let k = 0; k < s * 60; k++) { t += 1000 / 60; X.step({ mx: 0, mz: 0, yaw: 0, jump: false, slide: false }); } };
+  run(3); assert.ok(X.host); const mine = X.S, st = (mine.st + 1) % 4; X.receive({ f: 'AAAAAAAAAA', t: 'hi', n: 'あ', c: 1 }); const O = R.unwire(R.wire({ ...mine, host: 'AAAAAAAAAA', st, k: mine.k + 1 }, t), t); X.receive({ f: 'AAAAAAAAAA', ...R.wire(O, t) }); run(0.1); assert.equal(X.S.host, 'AAAAAAAAAA'); assert.equal(X.S.rd, mine.rd); assert.equal(seen.at(-1), st); assert.equal(W.stage, st);
+  const n = seen.length; X.receive({ f: 'AAAAAAAAAA', t: 'bye' }); run(0.1); assert.ok(X.host); assert.equal(seen.length, n, '親が代わっただけなら、やり直さない'); W.setStage(0); B.buildNav();
+});
+test('みんなで遊ぶは、いつも10人。最初からいた試合だけレートの対象', () => {
+  const full = R.TIME.play; R.TIME.play = 12000; let t = 1e6, ended = 0; const X = createSession({ net: null, me: { id: 'AAAAAAAAAA', name: 'わ', look: 0, rate: 1000 }, pub: true, cfg: { m: 'tag', s: '0' }, now: () => t, on: { phase: p => { if (p === 'end') { ended++; assert.ok(X.rated()); assert.ok(E.judge(X.S, X.me.id)); } } } }); const run = s => { for (let k = 0; k < s * 60; k++) { t += 1000 / 60; X.step({ mx: 0, mz: 0, yaw: 0, jump: false, slide: false }); } };
+  run(1); assert.equal(Object.keys(X.S.P).length, 10); assert.equal(X.rates().length, 9); X.receive({ f: 'CCCCCCCCCC', t: 'hi', n: 'う', c: 1 }); run(0.1); assert.equal(Object.keys(X.S.P).length, 10); assert.ok(X.S.P.CCCCCCCCCC); X.receive({ f: 'CCCCCCCCCC', t: 'bye' }); run(0.1); assert.equal(Object.keys(X.S.P).length, 10); assert.ok(!X.S.P.CCCCCCCCCC); run(18); assert.equal(ended, 1); run(16); assert.equal(X.S.ph, 'play'); assert.ok(X.rated()); X.S.P[X.me.id].s = 5; run(0.1); assert.ok(X.rated()); delete X.S.P[X.me.id]; run(0.1); assert.equal(X.rated(), false, '入り直しは対象外'); R.TIME.play = full;
+});
 async function player(hubs, code, name) { let s; const early = [], net = await openNet({ connect: mqtt.connect, hubs: hubs.map(b => [b.url]), code, onMsg: m => s ? s.receive(m) : early.push(m) }); s = createSession({ net, me: { id: net.id, name, look: 1 }, cfg: { m: 'tag', b: name === 'え' ? 0 : 1, s: '0' }, on: { skill: (id, k) => s.got.push(k) } }); s.got = []; early.forEach(m => s.receive(m)); s.i = { mx: 0, mz: 0, yaw: 0, jump: false, slide: false }; s.t = setInterval(() => { s.step(s.i); s.frame(); }, 16); s.kill = () => { clearInterval(s.t); s.net.close(); }; return s; }
 test('通信: 位置が届き、タッチが全員に伝わり、親が落ちても続く', async () => {
   const hub = [await broker(), await broker()], a = await player(hub, 'TESTAA', 'あ'), b = await player(hub, 'TESTAA', 'い'), c = await player(hub, 'TESTAA', 'う'), x = await player(hub, 'OTHERR', 'え'), all = [a, b, c];

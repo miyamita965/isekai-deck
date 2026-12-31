@@ -1,20 +1,21 @@
 // 1つの部屋。だれがいるか、だれが「親」か、ほかの人がどこに見えるかを受け持つ。net が null ならひとり用。
-import * as R from './rules.js?v=2';
-import { body, step, pose, DT } from './phys.js?v=2';
-import { makeBot, drive, buildNav, plan, spawns } from './bot.js?v=2';
-import { clear, topAt, setStage, oniSpawn } from './world.js?v=2';
-import { SKILLS, LUNGE_CD, ROAR, cast, lunge, flags } from './skills.js?v=2';
+import * as R from './rules.js?v=3';
+import { body, step, pose, DT } from './phys.js?v=3';
+import { makeBot, drive, buildNav, plan, spawns } from './bot.js?v=3';
+import { clear, topAt, setStage, oniSpawn } from './world.js?v=3';
+import { clampRate, CPU } from './rate.js?v=3';
+import { SKILLS, LUNGE_CD, ROAR, cast, lunge, flags } from './skills.js?v=3';
 
-export const VERSION = 2, MAX = 10, LOOKS = 8; const GONE = 7000, RATE = 120, REACH = 1.85;
+export const VERSION = 3, MAX = 10, LOOKS = 8; const GONE = 7000, RATE = 120, REACH = 1.85;
 export const clean = (s, n = 10) => String(s == null ? '' : s).replace(/[<>&"'`\\\p{C}]/gu, '').trim().slice(0, n);
-const BOTS = ['ポン', 'タマ', 'コテツ', 'モモ', 'ソラ', 'クロ', 'ハナ'].map((n, i) => ({ id: 'CPU000000' + (i + 2), name: n, look: (i * 3 + 1) % LOOKS }));
+const BOTS = ['ポン', 'タマ', 'コテツ', 'モモ', 'ソラ', 'クロ', 'ハナ', 'ゴン', 'スズ'].map((n, i) => ({ id: 'CPU000000' + (i + 2 > 9 ? 'A' : i + 2), name: n, look: (i * 3 + 1) % LOOKS }));
 const f2 = v => Math.round(v * 100) / 100, fin = (v, lo, hi) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0;
 const BOT = { run: 8.1, oni: { tag: 8.1, grow: 7.2, ice: 7 }, up: 1.5 }; // CPUの速さ（人は 逃げ8.4 鬼9.1〜）
 const isBot = id => id.startsWith('CPU000000');
 
 export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.now }) {
   setStage(0); buildNav(); const peers = new Map(), bots = new Map(), born = now(), p = body(...spawns[Math.floor(Math.random() * spawns.length)]);
-  let S = net ? null : R.create(me.id, 1, cfg), lastPos = 0, lastHello = 0, lastState = 0, sentRev = 0, round = -1, wait = new Map(), prev = { ph: '', roles: {} }, closed = false, hidden = false, planAt = 0, orders = new Map(), scare = 0;
+  let S = net ? null : R.create(me.id, 1, cfg), lastPos = 0, lastHello = 0, lastState = 0, sentRev = 0, round = -1, wait = new Map(), prev = { ph: '', roles: {} }, closed = false, hidden = false, planAt = 0, orders = new Map(), scare = 0, rated = 0, mine = 0;
   const past = [], cd = { skill: 0, lunge: 0 }, seenLunge = new Map();
   const X = { me, net, peers, bots, p, pub, get S() { return S; }, get host() { return !!S && S.host === me.id; } };
   const role = X.role = id => S?.P[id]?.r || 'r'; X.nameOf = id => id === me.id ? me.name : peers.get(id)?.name || BOTS.find(b => b.id === id)?.name || '？';
@@ -38,11 +39,11 @@ export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.n
     if (isBot(m.f)) return;
     if (m.t === 'hi' || m.t === 'p') {
       if (!o) { if (peers.size >= 20) return; peers.set(m.f, o = fresh(m.f, { name: '', look: 0 })); lastHello = 0; }
-      o.heard = now(); if (m.t === 'hi') { const was = o.name; o.name = clean(m.n) || 'ともだち'; o.look = fin(m.c, 0, LOOKS - 1) | 0; if (!was) on.join?.(o.name); if (m.v > VERSION) on.old?.(); } else if (Array.isArray(m.d)) { track(o, fin(m.at, 0, 1e14), ...m.d); o.fx = fin(m.d[5], 0, 31) | 0; }
+      o.heard = now(); if (m.t === 'hi') { const was = o.name; o.rate = clampRate(m.r); o.name = clean(m.n) || 'ともだち'; o.look = fin(m.c, 0, LOOKS - 1) | 0; if (!was) on.join?.(o.name); if (m.v > VERSION) on.old?.(); } else if (Array.isArray(m.d)) { track(o, fin(m.at, 0, 1e14), ...m.d); o.fx = fin(m.d[5], 0, 31) | 0; }
       return;
     }
     if (!o) return; o.heard = now();
-    if (m.t === 'b' && S && S.host === m.f && Array.isArray(m.L)) for (const b of m.L.slice(0, 7)) { if (!Array.isArray(b) || !BOTS.some(x => x.id === b[0])) continue; let q = bots.get(b[0]); if (!q) bots.set(b[0], q = fresh(b[0], { ...BOTS.find(x => x.id === b[0]) })); track(q, fin(m.at, 0, 1e14), ...b.slice(1, 6)); q.fx = fin(b[6], 0, 31) | 0; }
+    if (m.t === 'b' && S && S.host === m.f && Array.isArray(m.L)) for (const b of m.L.slice(0, BOTS.length)) { if (!Array.isArray(b) || !BOTS.some(x => x.id === b[0])) continue; let q = bots.get(b[0]); if (!q) bots.set(b[0], q = fresh(b[0], { ...BOTS.find(x => x.id === b[0]) })); track(q, fin(m.at, 0, 1e14), ...b.slice(1, 6)); q.fx = fin(b[6], 0, 31) | 0; }
     if (m.t === 's' && m.h === m.f) { const n = R.unwire(m, now()); if (n && R.newer(n, S)) take(n); return; }
     if (m.t === 'touch' && X.host && typeof m.b === 'string') { const b = X.where(m.b), a = X.where(m.f); if (a && b && Math.hypot(a.x - b.x, a.z - b.z) < 9 && Math.abs(a.y - b.y) < 6) R.touch(S, m.f, m.b, now()); return; }
     if (m.t === 'sk') { const id = m.i === undefined ? m.f : m.i, w = X.where(id), k = fin(m.n, 0, SKILLS.length - 1) | 0; if ((id === m.f || S?.host === m.f && typeof id === 'string' && isBot(id)) && w) happened(id, k, w); return; }
@@ -74,9 +75,12 @@ export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.n
     if (S) { S.host = me.id; S.term++; S.rev++; } else S = R.create(me.id, 1, pub ? { m: 'auto', b: 4 } : cfg); lastState = 0;
   }
   function runHost(n) {
-    const real = [me.id, ...[...peers.values()].filter(o => o.name).map(o => o.id)], want = pub ? Math.max(0, 5 - real.length) : Math.min(S.cfg.b, Math.max(0, 12 - real.length));
-    if (S.ph === 'wait' || S.ph === 'end') for (let i = 0; i < BOTS.length; i++) { const b = BOTS[i]; if (i < want && !bots.has(b.id)) bots.set(b.id, fresh(b.id, { ...b })); if (i >= want && bots.has(b.id) && S.ph === 'wait') bots.delete(b.id); }
-    if (S.ph === 'end' && n >= S.end) for (let i = want; i < BOTS.length; i++) bots.delete(BOTS[i].id);
+    const real = [me.id, ...[...peers.values()].filter(o => o.name).map(o => o.id)], want = pub ? Math.max(0, MAX - real.length) : Math.min(S.cfg.b, Math.max(0, 12 - real.length));
+    if (pub) { // みんなの広場はいつも同じ人数。人が来たらCPUが抜け、人が帰ったらCPUが入る
+      while (bots.size > want) { const L = [...bots.keys()], r = S.md === 'grow' && S.ph === 'play' ? 'o' : 'r'; bots.delete(L.findLast(id => role(id) === r && !S.P[id]?.first) || L.at(-1)); }
+      for (const b of BOTS) if (bots.size < want && !bots.has(b.id)) bots.set(b.id, fresh(b.id, { ...b }));
+    } else if (S.ph === 'wait' || S.ph === 'end') for (let i = 0; i < BOTS.length; i++) { const b = BOTS[i]; if (i < want && !bots.has(b.id)) bots.set(b.id, fresh(b.id, { ...b })); if (i >= want && bots.has(b.id) && S.ph === 'wait') bots.delete(b.id); }
+    if (!pub && S.ph === 'end' && n >= S.end) for (let i = want; i < BOTS.length; i++) bots.delete(BOTS[i].id);
     for (const [k, b] of bots) if (!b.body) { const at = b.x !== undefined ? [b.x, b.y, b.z] : spawns[(BOTS.findIndex(x => x.id === k) + 4) % spawns.length]; b.body = body(...at); b.ai = makeBot(); }
     if (R.tick(S, n, [...real, ...bots.keys()].sort())) lastState = 0;
   }
@@ -93,8 +97,12 @@ export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.n
       return;
     }
   }
+  // レートの対象になるのは、始まりから終わりまで抜けずにいた試合だけ
+  X.rated = () => pub && !!S && rated === S.k; X.rates = () => Object.keys(S.P).filter(id => id !== me.id).map(id => isBot(id) ? CPU : peers.get(id)?.rate ?? CPU);
   function news() { // 変わったことを画面に知らせる
-    if (!S) return; if (S.rd !== round && (S.ph === 'ready' || S.ph === 'play')) { round = S.rd; prev.roles = {}; if (setStage(S.st)) buildNav(); past.length = 0; cd.skill = cd.lunge = 0; orders.clear(); on.stage?.(S.st); put(p, spot(me.id)); if (X.host) for (const [id, b] of bots) if (b.body) { put(b.body, spot(id)); b.ai = makeBot(); b.hist = null; b.skillAt = b.lungeAt = 0; } on.spawn?.(); }
+    if (!S) return; if (S.ph === 'ready' && S.k !== round) { rated = S.k; mine = 0; }
+    const my = S.P[me.id]?.s ?? -1; if (S.k === rated && my < mine - 0.5) rated = 0; mine = Math.max(mine, my); // 抜けて入り直すと成績が消えるので、対象から外す
+    if (my < 0) rated = 0; if (S.k !== round && (S.ph === 'ready' || S.ph === 'play')) { round = S.k; prev.roles = {}; if (setStage(S.st)) buildNav(); past.length = 0; cd.skill = cd.lunge = 0; orders.clear(); on.stage?.(S.st); put(p, spot(me.id)); if (X.host) for (const [id, b] of bots) if (b.body) { put(b.body, spot(id)); b.ai = makeBot(); b.hist = null; b.skillAt = b.lungeAt = 0; } on.spawn?.(); }
     for (const id in S.P) { const r = S.P[id].r, w = prev.roles[id]; if (w && w !== r && S.ph === prev.ph) on.role?.(id, w, r); prev.roles[id] = r; }
     if (S.ph !== prev.ph) { prev.ph = S.ph; on.phase?.(S.ph); }
   }
@@ -142,7 +150,7 @@ export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.n
   const pack = (b, a) => [f2(b.x), f2(b.y), f2(b.z), f2(a), pose(b), flags(b)];
   function talk(n) {
     for (const [id, o] of peers) if (n - o.heard > GONE) lose(id);
-    if (n - lastHello > 2500) { lastHello = n; net.send({ t: 'hi', v: VERSION, n: me.name, c: me.look, hb: net.mask }); }
+    if (n - lastHello > 2500) { lastHello = n; net.send({ t: 'hi', v: VERSION, n: me.name, c: me.look, r: pub ? me.rate : undefined, hb: net.mask }); }
     if (n - lastPos >= RATE && peers.size) {
       lastPos = n; const d = pack(p, p.yaw), k = d.join(); X.same = k === X.lastKey ? (X.same || 0) + 1 : 0; X.lastKey = k; if (X.same < 3 || X.same % 8 === 0) net.send({ t: 'p', at: n, d }, true);
       if (X.host && bots.size) net.send({ t: 'b', at: n, L: [...bots].filter(([, b]) => b.body).map(([id, b]) => [id, ...pack(b.body, b.body.yaw)]) }, true);
@@ -150,7 +158,7 @@ export function createSession({ net, me, cfg, pub = false, on = {}, now = Date.n
     if (S && X.host && (S.rev !== sentRev || n - lastState > 1000) && peers.size) { sentRev = S.rev; lastState = n; net.send(R.wire(S, n)); }
   }
   // 画面を閉じている間は動けないので、いったん抜けて親もゆずる
-  X.hide = v => { if (!net || v === hidden) return; hidden = v; if (v) net.send({ t: 'bye' }); else { const n = now(); for (const o of peers.values()) { o.heard = n; o.off = undefined; } lastHello = 0; } };
+  X.hide = v => { if (!net || v === hidden) return; hidden = v; if (v) rated = 0; if (v) net.send({ t: 'bye' }); else { const n = now(); for (const o of peers.values()) { o.heard = n; o.off = undefined; } lastHello = 0; } };
   X.close = async () => { if (closed) return; closed = true; if (net) { await net.send({ t: 'bye' }).catch(() => {}); await new Promise(r => setTimeout(r, 250)); net.close(); } };
   X.floor = o => topAt(o.x, o.z, 0, o.y + 0.3)?.y1 || 0;
   return X;

@@ -43,7 +43,8 @@ h1{margin:0;font:400 clamp(60px,15vmin,124px)/1 var(--big);color:#fff;letter-spa
 #moves button{position:absolute;pointer-events:auto;width:84px;height:84px;padding:0 4px;border-radius:50%;touch-action:none;color:#fff;font-size:14px;line-height:1.15;text-shadow:0 0 5px #12325c,0 0 2px #12325c;overflow:hidden;box-shadow:inset 0 0 0 3px #fff9}#moves button::before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(#0009 calc(var(--p,0)*1turn),transparent 0)}#moves span,#moves kbd{position:relative;display:block}#moves kbd{font:700 11px/1.3 inherit;font-family:inherit;opacity:.85}#moves .wait span{opacity:.6}
 #skill{right:calc(24px + var(--r));bottom:calc(24px + var(--b));background:#1f7f8ad0}#lunge{right:calc(120px + var(--r));bottom:calc(24px + var(--b));background:#d8301cd0}.touch #skill{width:76px;height:76px;right:calc(134px + var(--r));bottom:calc(108px + var(--b))}.touch #lunge{width:86px;height:86px;right:calc(30px + var(--r));bottom:calc(158px + var(--b))}.touch #moves kbd{display:none}
 #power{position:relative;width:128px;height:18px;margin-top:7px;border-radius:9px;background:#1d2f4fcc;overflow:hidden}#power i{position:absolute;inset:0;background:linear-gradient(90deg,#ffb52e,var(--red));transform-origin:0 0;transform:scaleX(var(--h,0))}#power span{position:absolute;inset:0;text-align:center;font-size:12px;line-height:18px;font-weight:900}#power.max{box-shadow:0 0 0 2px var(--sun)}.spurt #clock{background:var(--red);color:#fff}
-#place{font:400 clamp(30px,7vmin,52px)/1.1 var(--big);text-shadow:0 .06em 0 var(--ink)}#tip{font-weight:900;margin:4px 0 8px;text-shadow:0 0 6px #12325c,0 0 2px #12325c}#feedback{justify-self:start;display:flex;align-items:center;min-height:44px;color:var(--ink);font-weight:900;font-size:15px;text-underline-offset:3px}#about{margin:0;font-size:14px;line-height:1.4;min-height:2.8em}
+#place{font:400 clamp(30px,7vmin,52px)/1.1 var(--big);text-shadow:0 .06em 0 var(--ink)}#tip{font-weight:900;margin:4px 0 8px;text-shadow:0 0 6px #12325c,0 0 2px #12325c}#rate{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px}#rname{background:var(--c);color:#fff;border-radius:9px;padding:1px 10px;font-weight:900;font-size:14px}#rnum{font:400 26px/1.1 var(--big)}#rnote{font-size:13px}#result #rchange{margin:6px 0;border-radius:10px;padding:4px 10px;background:#eadfc6;font-weight:900;font-size:15px}#result #rchange.up{background:#ffd23e}#result #rchange.down{background:#cfd8e6}
+#feedback{justify-self:start;display:flex;align-items:center;min-height:44px;color:var(--ink);font-weight:900;font-size:15px;text-underline-offset:3px}#about{margin:0;font-size:14px;line-height:1.4;min-height:2.8em}
 #pads{display:none}.touch #pads{display:block}#stick{position:absolute;left:0;top:0;width:120px;height:120px;border-radius:50%;background:#fff3;box-shadow:inset 0 0 0 3px #fff9}#stick:not(.on){top:auto;left:calc(28px + var(--l));bottom:calc(34px + var(--b))}#knob{position:absolute;left:32px;top:32px;width:56px;height:56px;border-radius:50%;background:#fffc}
 #jump,#slide{position:absolute;border-radius:50%;touch-action:none;color:#fff;padding:0;box-shadow:inset 0 0 0 3px #fff9;font-size:16px;text-shadow:0 0 5px #12325c}#jump{width:98px;height:98px;right:calc(24px + var(--r));bottom:calc(48px + var(--b));background:#d8301cb8}#slide{width:76px;height:76px;right:calc(130px + var(--r));bottom:calc(22px + var(--b));background:#1d2f4fa8}
 .box{position:fixed;inset:0;background:rgba(20,38,70,.5);overflow-y:auto;display:grid;place-items:center;padding:16px}.box section{background:var(--paper);color:var(--ink);border-radius:22px;padding:18px 20px;width:100%;max-width:440px;display:grid;gap:12px}
@@ -53,7 +54,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--red)}input[type=chec
 #update{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:12px;align-items:center;background:var(--ink);color:#fff;border-radius:16px;padding:8px 8px 8px 16px;width:max-content;max-width:94%}#reload{color:var(--ink)}
 .touch .pc,body:not(.touch) .tc{display:none}
 @media(max-width:640px){#desk{grid-template-columns:minmax(0,1fr)}#role{font-size:18px;padding:3px 12px 5px}#clock{padding:4px 12px 6px}#time{font-size:20px}#open{padding:6px 12px}}
-@media(max-height:480px){#home{gap:12px;padding-top:12px}h1{font-size:46px}#home header p{margin-top:8px;font-size:15px}#desk{padding:12px;gap:12px}#result{top:12px}#rank li{padding:0 8px}.go{min-height:52px}}
+@media(max-height:480px){#about{min-height:0}#desk>div{gap:7px}#home{gap:12px;padding-top:12px}h1{font-size:46px}#home header p{margin-top:8px;font-size:15px}#desk{padding:12px;gap:12px}#result{top:12px}#result{padding:10px 16px;width:min(520px,calc(100% - 32px))}#rank{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(5,auto);grid-auto-flow:column;column-gap:12px}#rank li{padding:0 6px;font-size:14px}.go{min-height:52px}}
 </style>
 </head>
 <body>
@@ -68,6 +69,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--red)}input[type=chec
       <a id="feedback" href="https://x.com/rniyamita09" target="_blank" rel="noopener noreferrer">改善点はこちらに（X）</a>
     </div>
     <div>
+      <div id="rate"><b id="rname"></b><strong id="rnum"></strong><span id="rnote"></span></div>
       <button id="world" class="go">みんなで遊ぶ</button>
       <button id="solo">ひとりで遊ぶ（CPUと）</button>
       <button id="make">友達だけの部屋を作る</button>
@@ -83,7 +85,7 @@ input[type=range]{width:100%;height:32px;accent-color:var(--red)}input[type=chec
   <div id="moves"><button id="lunge" hidden><span>とびつき</span><kbd>左クリック</kbd></button><button id="skill"><span id="skname"></span><kbd>E</kbd></button></div>
   <div id="top"><div><span id="role"></span><div id="power" hidden><i></i><span>鬼パワー</span></div><div id="who"></div></div><div id="clock"><span id="time"></span><span id="rule"></span></div><div><button id="open">メニュー</button></div></div>
   <div id="count" hidden><div id="place"></div><div id="tip"></div><div id="num"></div><div id="how"></div></div>
-  <div id="result" hidden><h2 id="rtitle"></h2><p id="rsub"></p><ol id="rank"></ol></div>
+  <div id="result" hidden><h2 id="rtitle"></h2><p id="rchange" hidden></p><p id="rsub"></p><ol id="rank"></ol></div>
   <div id="toast" role="status" hidden></div>
 </div>
 <div id="menu" class="box" hidden><section role="dialog" aria-label="メニュー">
@@ -95,11 +97,12 @@ input[type=range]{width:100%;height:32px;accent-color:var(--red)}input[type=chec
   <p>屋根のふちへ飛ぶと、自動でつかまって登ります。壁にそって飛ぶと壁を走れて、そこでジャンプすると壁をけります。オレンジの台は高くはねます。鬼は近づくだけでタッチでき、「とびつき」で遠くまで手がとどきます。つかまえられない時間が長いほど、鬼パワーがたまって速くなります。</p>
   <label class="f" for="sens">見回す速さ<input id="sens" type="range" min="1" max="12" step="0.5"></label>
   <label class="f" for="snd"><input id="snd" type="checkbox"> 音を鳴らす</label>
+  <p id="quitnote" hidden>試合のとちゅうでやめると、レートが10下がります。</p>
   <div class="two"><button id="quit">やめる</button><button id="back" class="go">もどる</button></div>
 </section></div>
 <div id="update" hidden><span>新しい版があります</span><button id="reload">読み込む</button></div>
 <div id="load"><h1>やねおに</h1><p id="loadtext">町をつくっています</p><i><span id="bar"></span></i></div>
 <script src="../shokudo/vendor/mqtt.min.js"></script>
-<script type="module" src="src/main.js?v=2"></script>
+<script type="module" src="src/main.js?v=3"></script>
 </body>
 </html>

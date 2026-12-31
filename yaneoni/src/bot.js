@@ -1,5 +1,5 @@
 // CPU。町の上面を1mごとの点にして、歩く・登る・飛ぶでつなぎ、その道をたどる。体の動きは人と同じ phys.js。
-import { hit, topAt, boxes, HALF, stage, oniSpawn, inWater, clear, env } from './world.js?v=2';
+import { hit, topAt, boxes, HALF, stage, oniSpawn, inWater, clear, env } from './world.js?v=3';
 export let nodes = [], byCell = new Map(), spawns = []; let fwd = [], rev = [], built = -1; const cache = new Map(), key = (x, z) => x * 100 + z;
 const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 export function buildNav() {

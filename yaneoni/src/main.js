@@ -1,12 +1,13 @@
 // 画面と操作
-import { CHARS, loadAssets, createView } from './view.js?v=2';
-import { createSession, clean, MAX } from './session.js?v=2';
-import { openNet, rid, HUBS } from './net.js?v=2';
-import { MODES, ranking } from './rules.js?v=2';
-import { DT } from './phys.js?v=2';
-import { SKILLS } from './skills.js?v=2';
-import { STAGES, COUNT, stage } from './world.js?v=2';
-import { play, snd, wake } from './sound.js?v=2';
+import { CHARS, loadAssets, createView } from './view.js?v=3';
+import { createSession, clean, MAX } from './session.js?v=3';
+import { openNet, rid, HUBS } from './net.js?v=3';
+import { MODES, ranking } from './rules.js?v=3';
+import { DT } from './phys.js?v=3';
+import * as Rate from './rate.js?v=3';
+import { SKILLS } from './skills.js?v=3';
+import { STAGES, COUNT, stage } from './world.js?v=3';
+import { play, snd, wake } from './sound.js?v=3';
 
 const $ = id => document.getElementById(id), show = (id, v) => { $(id).hidden = !v; }, text = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
 const store = { get(k, d) { try { return localStorage.getItem('yaneoni_' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('yaneoni_' + k, v); } catch { /* 保存なしで続ける */ } } };
@@ -15,11 +16,14 @@ const me = { name: clean(store.get('name', oldName)) || 'プレイヤー' + (100
 const local = ['localhost', '127.0.0.1'].includes(location.hostname), q = new URLSearchParams(location.search), hubs = local && q.getAll('hub').length ? q.getAll('hub').map(h => [h]) : HUBS;
 const touch = matchMedia('(pointer:coarse)').matches; document.body.classList.toggle('touch', touch);
 
+let rate = Rate.load(store.get('rate', '')); me.rate = rate.r;
+function rateBox() { const k = Rate.rankOf(rate.r); $('rate').style.setProperty('--c', k.color); text('rname', k.name); text('rnum', String(rate.r)); text('rnote', rate.g ? `${rate.g}戦 ${rate.w}勝` + (k.next ? `　次まで ${k.next}` : '') : '「みんなで遊ぶ」で勝つと上がる'); }
+function addRate(d, win) { const a = Rate.rankOf(rate.r); rate = { r: Rate.clampRate(rate.r + d), g: rate.g + 1, w: rate.w + (win ? 1 : 0) }; me.rate = rate.r; if (X) X.me.rate = rate.r; store.set('rate', JSON.stringify(rate)); rateBox(); return Rate.rankOf(rate.r).i > a.i; }
 let V = null, X = null, menu = false, busy = 0, sens = +store.get('sens', 5) || 5; snd.on = store.get('snd', '1') === '1';
 const look = { yaw: 0, pitch: 0 }, keys = new Set(), stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, drag = { id: null, x: 0, y: 0 }, btn = { jump: false, slide: false };
 
 // ---- 最初の画面
-$('name').value = me.name; $('sens').value = sens; $('snd').checked = snd.on;
+rateBox(); $('name').value = me.name; $('sens').value = sens; $('snd').checked = snd.on;
 $('chars').append(...CHARS.map((c, i) => { const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span'); r.type = 'radio'; r.name = 'look'; r.id = 'look' + i; r.checked = i === me.look; r.onchange = () => { me.look = i; store.set('look', i); about(); }; s.textContent = c.n; s.style.setProperty('--c', c.c); l.append(r, s); return l; }));
 function about() { const k = SKILLS[me.look]; $('about').replaceChildren(Object.assign(document.createElement('b'), { textContent: '特技 ' + k.n }), '　' + k.d); } about();
 $('name').onchange = () => { me.name = clean($('name').value) || me.name; $('name').value = me.name; store.set('name', me.name); };
@@ -39,7 +43,7 @@ async function enter(code, pub = false) {
         sess = make(net, pub); early.forEach(m => sess.receive(m)); break;
       }
     } else sess = make(null, false);
-    X = sess; V.setStage(stage); if (local) window.game = { X, look, keys, V }; say(''); show('home', false); show('hud', true); $('skname').textContent = SKILLS[me.look].n; text('room', !code ? 'ひとり' : pub ? 'みんなの広場' : 'あいことば ' + code); show('invite', !!code && !pub); show('rules', !pub); setMenu(false); syncCfg();
+    X = sess; V.setStage(stage); if (local) window.game = { X, look, keys, V }; say(''); show('home', false); show('hud', true); $('skname').textContent = SKILLS[me.look].n; text('room', !code ? 'ひとり' : pub ? 'みんなの広場' : 'あいことば ' + code); show('invite', !!code && !pub); show('quitnote', pub); show('rules', !pub); setMenu(false); syncCfg();
     look.pitch = 0; look.yaw = Math.atan2(X.p.x, X.p.z); if (!touch) grabMouse();
   } catch (e) { console.warn(e); if (my === busy) say('つながりませんでした。通信を確かめて、もう一度試してください。'); }
   lock(false);
@@ -59,7 +63,7 @@ function make(net, pub) {
       else if (a === 'i') { toast(mine ? '復活' : n + 'さんが復活', mine); play.thaw(); } else if (mine) { toast('鬼をわたした。にげろ', true); play.tag(); V.grab(); }
     } } });
 }
-async function quit() { const x = X; busy++; X = null; show('hud', false); show('result', false); show('home', true); setMenu(false); if (document.pointerLockElement) document.exitPointerLock(); V.setPeople([], 0, () => false); await x?.close(); }
+async function quit() { const x = X; if (x.rated() && x.S.ph === 'play') addRate(-Rate.QUIT, false); busy++; X = null; show('hud', false); show('result', false); show('home', true); setMenu(false); if (document.pointerLockElement) document.exitPointerLock(); V.setPeople([], 0, () => false); await x?.close(); }
 
 // ---- あそび方の設定（だれでも変えられる。みんなの広場では自動）
 const tap = (id, f) => { $(id).onclick = f; };
@@ -103,7 +107,12 @@ const input = () => menu ? { mx: 0, mz: 0, yaw: look.yaw, jump: false, slide: fa
 let toastT = 0; function toast(s, big) { const e = $('toast'); e.textContent = s; e.classList.toggle('big', !!big); e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, big ? 2600 : 1900); }
 function result() {
   const S = X.S, r = S.P[X.me.id]?.r, L = ranking(S), tag = S.md === 'tag'; text('rtitle', tag ? (r === 'o' ? '鬼のまま終わった' : 'にげきった') : S.win === 'o' ? '鬼の勝ち' : 'にげた人の勝ち'); text('rsub', tag ? '鬼だった時間が短い順' : S.md === 'grow' ? '長くにげた順' : 'こおった回数が少ない順');
-  $('rank').replaceChildren(...L.slice(0, 8).map(p => { const li = document.createElement('li'), n = document.createElement('b'), v = document.createElement('span'); n.textContent = X.nameOf(p.id); v.textContent = S.md === 'ice' ? (p.r === 'o' ? '鬼' : p.s + '回') : Math.round(p.s) + '秒'; li.className = p.id === X.me.id ? 'me' : ''; li.append(n, v); return li; }));
+  show('rchange', X.pub); if (X.pub) {
+    const j = X.rated() ? Rate.judge(S, X.me.id) : null, e = $('rchange'); e.classList.remove('up', 'down');
+    if (j) { const old = rate.r, up = addRate(Rate.change(rate.r, X.rates(), j), j.win), d = rate.r - old, k = Rate.rankOf(rate.r); e.textContent = `${j.win ? '勝ち' : '負け'}　レート ${rate.r}（${d < 0 ? '−' : '+'}${Math.abs(d)}）${k.name}`; e.classList.add(j.win ? 'up' : 'down'); if (up) { toast(k.name + 'に上がった', true); play.thaw(); } }
+    else e.textContent = 'とちゅう参加なのでレートは変わりません';
+  }
+  $('rank').replaceChildren(...L.slice(0, 10).map(p => { const li = document.createElement('li'), n = document.createElement('b'), v = document.createElement('span'); n.textContent = X.nameOf(p.id); v.textContent = S.md === 'ice' ? (p.r === 'o' ? '鬼' : p.s + '回') : Math.round(p.s) + '秒'; li.className = p.id === X.me.id ? 'me' : ''; li.append(n, v); return li; }));
 }
 let spurting = false, tickAt = 0, lastBeep = 0, beatAt = 0, hudAt = 0;
 function hud(t) {
