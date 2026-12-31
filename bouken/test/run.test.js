@@ -9,13 +9,13 @@ export function play(min, seed, busy, s = C.fresh(0)) {
   for (let i = 0; i < min * 60 * 20; i++) {
     run.step(1 / 20); if (i % 20) continue; const t = i / 1200; if (Number.isInteger(t / (min / 6))) log.push(`${t}分:${s.best}階 宝${C.hoardCount(s)}`);
     if (busy) { for (const u of run.battle.units) if (!u.side && !u.cd && u.hero !== 'gareth') run.cast(u.id); if (run.offer) run.choose(0); }
-    if (i % (busy ? 100 : 1200) === 0) { s.party = s.top >= 6 ? ['gareth', 'leaf', 'mira'] : s.top >= 3 ? ['gareth', 'bard', 'leaf'] : s.party; if (busy) for (let q = 0; q < 4; q++) while (C.fuse(s, q, r)); C.wearBest(s); for (;;) { const h = [...s.party].sort((a, b) => s.lv[a] - s.lv[b])[0]; if (!C.levelUp(s, h)) break; } run.refresh(); }
+    if (i % (busy ? 100 : 1200) === 0) { s.party = s.top >= 6 ? ['gareth', 'leaf', 'mira'] : s.top >= 3 ? ['gareth', 'bard', 'leaf'] : s.party; if (busy) for (let q = 0; q < 4; q++) while (C.fuse(s, q, r)); C.wearBest(s); if (busy !== 'no') for (let g = 1; g;) { g = 0; s.perm.forEach((_, k) => { if (C.permCost(s, k) < s.gold * 0.5 && C.permUp(s, k)) g = 1; }); } for (;;) { const h = [...s.party].sort((a, b) => s.lv[a] - s.lv[b])[0]; if (!C.levelUp(s, h)) break; } run.refresh(); }
   }
   return { s, ev, log };
 }
 test('10分で十分に進み、宝が山になる', () => {
   for (const busy of [false, true]) { const { s, ev, log } = play(10, 5, busy); console.log((busy ? 'よく触る ' : '放置ぎみ ') + log.join(' / ') + ` → ${s.best}階 Lv${s.party.map(h => s.lv[h])} 宝${C.hoardCount(s)} 装備${ev.item}(英雄以上${ev.rare}) 全滅${ev.wipe} 加護${ev.offer}`);
-    assert.ok(s.best >= 6 && s.best < 40); assert.ok(C.hoardCount(s) > 150); assert.ok(ev.item >= 12); }
+    assert.ok(s.best >= 6 && s.best < 120); assert.ok(C.hoardCount(s) > 150); assert.ok(ev.item >= 12); }
 });
 test('1時間続けても止まらず、奉納でまた伸びる', () => {
   const a = play(60, 9, true); console.log('1時間 ' + a.log.join(' / ') + ` → ${a.s.best}階 宝${C.hoardCount(a.s)} 全滅${a.ev.wipe} 星${C.riteStars(a.s)}`); const top = a.s.best; assert.ok(C.rite(a.s) > 0); assert.equal(C.hoardCount(a.s), 0);
@@ -24,5 +24,10 @@ test('1時間続けても止まらず、奉納でまた伸びる', () => {
 test('まっすぐ歩き続け、道ばたの宝箱も開く', () => {
   const s = C.fresh(0), r = seeded(4); let move = 0, find = 0, far = 0, stuck = 0, worst = 0; const run = createRun(s, { rand: r, on: k => { if (k === 'find') find++; } });
   for (let i = 0; i < 6000; i++) { run.step(0.05); if (run.battle.v) { move++; stuck = 0; } else worst = Math.max(worst, ++stuck); for (const u of run.battle.units) if (!u.side && u.hp > 0) far = Math.max(far, Math.abs(u.x)); if (i % 100 === 0) { C.wearBest(s); while (C.levelUp(s, [...s.party].sort((a, b) => s.lv[a] - s.lv[b])[0])); run.refresh(); } }
-  console.log(`歩き: 時間の${Math.round(move / 60)}% ${Math.round(s.walk)}歩 宝箱など${find} 最長の足止め${worst / 20}秒`); assert.ok(move > 4500); assert.ok(find > 5); assert.ok(far < 7.5); assert.ok(worst < 700);
+  console.log(`歩き: 時間の${Math.round(move / 60)}% ${Math.round(s.walk)}歩 宝箱など${find} 最長の足止め${worst / 20}秒`); assert.ok(move > 1800); assert.ok(find > 5); assert.ok(far < 7.5); assert.ok(worst < 700);
+});
+test('数字が大きくなり続け、奉納のたびに伸び、いちばん深くてもあふれない', () => {
+  let s = C.fresh(0); const L = []; for (let k = 0; k < 5; k++) { play(12, 20 + k, true, s); const g = C.goldRate(s); L.push(`${s.best}階 戦力${C.fmt(C.might(C.team(s, C.sumBless([]))))} 毎分${C.fmt(g)} 宝${C.fmt(C.hoardCount(s))} 恒常${s.perm} 星${s.stars}`); C.rite(s); }
+  console.log('12分ごとに奉納 ' + L.join(' | ')); assert.ok(s.top > 60);
+  s.floor = s.best = s.top = C.DEEP; for (const h in s.lv) s.lv[h] = 5000; s.perm = s.perm.map((v, i) => [50, 40, 700, 700, 700, 50, 30, 20][i]); s.gold = 1; const run = createRun(s, { rand: seeded(8) }); for (let i = 0; i < 3000; i++) run.step(0.05); assert.ok(Number.isFinite(s.gold) && run.battle.units.every(u => Number.isFinite(u.hp) && Number.isFinite(u.x))); assert.ok(C.clean(JSON.parse(JSON.stringify(s)), 1)); assert.ok(!/NaN|Inf/.test(C.fmt(s.gold)));
 });

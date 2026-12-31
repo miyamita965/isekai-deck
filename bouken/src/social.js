@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT } from './data.js?v=2';
-import * as C from './core.js?v=2';
-import { isId } from './net.js?v=2';
+import { HEROES, LOOT, PERM } from './data.js?v=3';
+import * as C from './core.js?v=3';
+import { isId } from './net.js?v=3';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -34,18 +34,18 @@ export function cleanSocial(o) {
 export function roll(S, now) { if (S.day !== day(now)) Object.assign(S, { day: day(now), used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0 }); if (S.helper && S.helper.until < now) S.helper = null; }
 
 // --- 自分の一団の姿と、よその一団の姿
-export const body = (S, s) => ({ v: 1, n: S.name, f: s.top, z: s.stars, a: S.fame, h: s.hoard.map(v => Math.min(v, 9999)), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0 });
+export const body = (S, s) => ({ v: 1, n: S.name, f: s.top, z: s.stars, k: s.perm, a: S.fame, h: s.hoard.map(v => Math.min(v, 1e12)), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0 });
 export function readCamp(b, now) { // 変な値は安全な値に直す
-  if (!b || b.v !== 1 || !okName(b.n)) return null; const f = Math.max(1, n(b.f, 9999)), seen = new Set();
+  if (!b || b.v !== 1 || !okName(b.n)) return null; const f = Math.max(1, n(b.f, C.DEEP)), seen = new Set();
   const p = (Array.isArray(b.p) ? b.p : []).slice(0, C.PARTY).filter(x => Array.isArray(x) && HEROES[x[0]] && !seen.has(x[0]) && seen.add(x[0])).map(x => { const h = HEROES[x[0]].id, g = [x[2], x[3]].map(i => unpack(i, f + 3)); return { h, l: Math.max(1, n(x[1], 5000)), w: g[0] && g[0].t !== 5 && C.canWear(h, g[0]) ? g[0] : null, c: g[1]?.t === 5 ? g[1] : null }; });
-  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), fame: n(b.a, 1e6), hoard: LOOT.map((_, i) => n(b.h?.[i], 9999)), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), t: Math.min(b.t, now) } : null;
+  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(b.k?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: LOOT.map((_, i) => n(b.h?.[i], 1e12)), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), t: Math.min(b.t, now) } : null;
 }
-export const fighters = c => c.party.map(m => ({ ...C.stats(m.h, m.l, { w: m.w, c: m.c }, undefined, 1 + c.stars * 0.1) }));
+export const fighters = c => c.party.map(m => ({ ...C.stats(m.h, m.l, { w: m.w, c: m.c }, undefined, C.starPow(c), c.perm) }));
 export const campMight = c => C.might(fighters(c));
 export function npc(s, k, now) { // 人が少ないときの相手。コンピューターだと必ず表示する
   let x = day(now) * 31 + k * 977 + 7; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; r(); r(); const lv = Math.max(1, Math.round(Math.max(...s.party.map(h => s.lv[h])) * [0.8, 0.95, 1.08][k])), f = Math.max(1, Math.round(s.best * [0.8, 0.95, 1.1][k]));
   const pool = HEROES.map(h => h.id), t = { ...s, uid: 1, top: 99 }; const party = Array.from({ length: s.top >= 3 ? 3 : 2 }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]).map(h => ({ h, l: lv, w: { ...C.rollItem(t, f, r, 0, C.heroOf(h).gear) }, c: { ...C.rollItem(t, f, r, 0, 5) } }));
-  return { npc: true, name: [[7, 13, 5][k], [3, 1, 7][k], [1, 0, 3][k]], floor: f, stars: s.stars, fame: 0, hoard: LOOT.map((l, i) => l.f <= f ? Math.floor(r() * (k + 1) * 60 / Math.sqrt(l.v)) : 0), party, raid: 0, table: null, t: now };
+  return { npc: true, name: [[7, 13, 5][k], [3, 1, 7][k], [1, 0, 3][k]], floor: f, stars: s.stars, perm: s.perm, fame: 0, hoard: LOOT.map((l, i) => l.f <= f ? Math.floor(r() * (k + 1) * 60 / Math.sqrt(l.v)) : 0), party, raid: 0, table: null, t: now };
 }
 
 // --- 手紙。相手ごとに「累計」を1通だけ持つので、同じものが何度届いても増えない
@@ -85,6 +85,6 @@ export function dropOffers(S) { // 交換台の品が変わったら、合わな
 export const raidTotal = (S, camps) => S.pts + camps.reduce((a, c) => a + c.raid, 0);
 export function raided(S, pts, now) { roll(S, now); S.used.raid++; S.pts = Math.min(RAID_MAX, S.pts + pts); }
 export function claim(S, s, total, rand) { // 届いた目標のうち、まだ受け取っていないほうび
-  if (!S.pts || S.claimed >= GOALS.length || total < GOALS[S.claimed]) return null; const k = S.claimed++, i = C.rollItem(s, s.best, rand); i.r = Math.max(i.r, Math.min(4, k + 1)); C.addItem(s, i); const g = Math.ceil(C.goldRate(s) * (6 + k * 4)), loot = []; s.gold += g; for (let q = 0; q < 12 + k * 6; q++) { const l = C.rollLoot(s.best + 5, rand); s.hoard[l]++; loot.push(l); } return { k, i, g, loot };
+  if (!S.pts || S.claimed >= GOALS.length || total < GOALS[S.claimed]) return null; const k = S.claimed++, i = C.rollItem(s, s.best, rand); i.r = Math.max(i.r, Math.min(4, k + 1)); C.addItem(s, i); const g = Math.ceil(C.goldRate(s) * (6 + k * 4)), loot = []; s.gold += g; for (let q = 0; q < 12 + k * 6; q++) { const l = C.rollLoot(s.best + 5, rand); s.hoard[l] += Math.round(C.perm(s, 'loot')); loot.push(l); } return { k, i, g, loot };
 }
 export const ago = (t, now) => { const m = Math.max(0, (now - t) / 6e4); return m < 5 ? 'さっき' : m < 60 ? Math.floor(m) + '分前' : m < 1440 ? Math.floor(m / 60) + '時間前' : Math.floor(m / 1440) + '日前'; };

@@ -1,10 +1,10 @@
 // 戦いの動き。絵とは切り離してあり、Node だけでも動く。
-// 一団は右へ歩き続け、画面では床・敵・宝箱のほうが左へ流れる。敵と組み合っている間は、押し返しながらゆっくり進む。止まるのは大将の前だけ。
+// 一団は右へ歩き続け、画面では床・敵・宝箱のほうが左へ流れる。敵が目の前に来たら足を止めて戦い、倒したらまた歩き出す。
 // x:-5.2〜5.2, z:-4.4〜-1.0 が戦場。
-const WALK = 2.4, PUSH = 1.1, SIGHT = 3.8, HOLD = 2.3;
+const WALK = 2.4, SIGHT = 3.8, HOLD = 2.3;
 const B0 = { x: 4.7, z0: -4.4, z1: -1.0 };
 export function createBattle({ heroes, bless, on = () => {}, rand = Math.random }) {
-  const b = { t: 0, units: [], shots: [], over: null, dealt: 0, weak: 0, broken: 0, go: false, v: 0, scroll: 0, finds: [] }; let id = 1;
+  const b = { t: 0, units: [], shots: [], over: null, dealt: 0, weak: 0, broken: 0, go: false, walk: 1, v: 0, scroll: 0, finds: [] }; let id = 1;
   const alive = side => b.units.filter(u => u.side === side && u.hp > 0), near = (u, side) => alive(side).sort((p, q) => dist(u, p) - dist(u, q))[0], dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   function add(st, side, x, z, o = {}) { const u = { ...st, key: id++, side, x, z, ry: side ? -Math.PI / 2 : Math.PI / 2, max: st.hp, cool: 0.3 + rand() * 0.5, cd: st.cdMax ? st.cdMax * 0.5 : 0, ready: 0, anim: 'Idle', animT: 0, hold: 0, guard: 0, birth: 0, size: st.size || 1, ...o }; b.units.push(u); return u; }
   heroes.forEach((h, i) => { const u = add(h, 0, h.range > 3 ? -3.9 : -2.1, -3.7 + (i % 4) * 0.85 + (h.range > 3 ? 0.2 : 0)); u.hx = u.x; u.hz = u.z; });
@@ -40,7 +40,7 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
 
   b.step = dt => {
     b.t += dt; b.broken = Math.max(0, b.broken - dt); b.weak = Math.max(0, b.weak - dt);
-    const F = alive(1); b.v = b.go && alive(0).length && !F.some(e => e.size > 1.3 && e.x < HOLD + 1) ? (F.some(e => e.x < HOLD) ? PUSH : WALK) : 0; const mv = b.v * dt; b.scroll += mv;
+    const F = alive(1); b.v = b.go && alive(0).length && !F.some(e => e.x < HOLD + (e.size > 1.3 ? 1 : 0)) ? WALK * b.walk : 0; const mv = b.v * dt; b.scroll += mv;
     if (mv) { for (const u of b.units) if (u.hp <= 0 || u.side && (u.x > HOLD || u.birth > 0)) u.x -= mv; for (const f of b.finds) f.x -= mv; }
     if (b.go) b.units = b.units.filter(u => !u.side || u.hp > 0 || b.t - u.dead < 2.4);
     for (const s of [...b.shots]) { if (s.wait > 0) { s.wait -= dt; continue; } if (!s.sent) { s.sent = 1; s.full = s.left; on('shot', s); } if ((s.left -= dt) > 0) continue; b.shots.splice(b.shots.indexOf(s), 1);
@@ -50,7 +50,7 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
       if (u.cdMax) { u.cd = Math.max(0, u.cd - dt); if (!u.cd) { u.ready += dt; if (u.ready > (u.side || u.helper ? 0.3 : 3.5) && alive(1 - u.side).some(e => e.birth <= 0 && e.x < 4.6) && !(u.hero === 'gareth' && !alive(u.side).some(m => m.hp < m.max * 0.75))) cast(u); } } // 触らなくても少し待てば出る
       if (u.hold > 0) { u.hold -= dt; if (u.swing && (u.swing.w -= dt) <= 0) { const w = u.swing; u.swing = null; if (u.range > 3) shoot(u, w.t, u.atk, u.hero === 'leaf' ? 'arrow' : 'orb'); else hurt(u, w.t, u.atk); } continue; }
       let e = near(u, 1 - u.side); if (b.go && !u.side && e && e.x > SIGHT) e = null;
-      if (!e) { if (!b.go || u.side) { u.anim = 'Idle'; continue; } const hx = u.hx - u.x, hz = u.hz - u.z, k = Math.min(1, dt * 1.6); u.x += Math.max(-WALK * dt, Math.min(1.6 * dt, hx)); u.z += hz * k; u.ry += Math.atan2(Math.sin(Math.PI / 2 - u.ry), Math.cos(Math.PI / 2 - u.ry)) * Math.min(1, dt * 8); u.anim = hx > 0.5 ? 'Running_A' : b.v ? 'Walking_A' : 'Idle'; continue; } // 隊列へ戻りながら歩く
+      if (!e) { if (!b.go || u.side) { u.anim = 'Idle'; continue; } const hx = u.hx - u.x, hz = u.hz - u.z, k = Math.min(1, dt * 1.6); u.x += Math.max(-WALK * b.walk * dt, Math.min(1.6 * b.walk * dt, hx)); u.z += hz * k; u.ry += Math.atan2(Math.sin(Math.PI / 2 - u.ry), Math.cos(Math.PI / 2 - u.ry)) * Math.min(1, dt * 8); u.anim = hx > 0.5 || b.v > 3.9 ? 'Running_A' : b.v ? 'Walking_A' : 'Idle'; continue; } // 隊列へ戻りながら歩く
       const dx = e.x - u.x, dz = e.z - u.z, d = Math.hypot(dx, dz) || 0.01, want = Math.atan2(dx, dz); u.ry += Math.atan2(Math.sin(want - u.ry), Math.cos(want - u.ry)) * Math.min(1, dt * 12);
       const reach = u.range + (e.size - 1) * 0.5 + (u.size - 1) * 0.7;
       if (d > reach) { u.anim = u.move > 2.5 ? 'Running_A' : 'Walking_A'; let vx = dx / d, vz = dz / d; for (const o of b.units) if (o !== u && o.hp > 0) { const r = dist(u, o); if (r < 0.95 && r > 0.01) { vx += (u.x - o.x) / r * (0.95 - r) * 2; vz += (u.z - o.z) / r * (0.95 - r) * 2; } } u.x = Math.max(-B0.x, u.x + vx * u.move * dt); if (!u.side) u.x = Math.min(B0.x, u.x); u.z = Math.max(B0.z0, Math.min(B0.z1, u.z + vz * u.move * dt)); }

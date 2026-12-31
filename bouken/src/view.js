@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=2';
+import { LOOT, RARE, PLACES, GEAR, HEROES } from './data.js?v=3';
 const CHARS = ['Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian', 'Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Warrior'];
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 
@@ -73,10 +73,10 @@ export function createView(canvas, A, fxBox) {
     const back = u.side && v > 0, step = v > 0 && u.hp > 0 && !(u.birth > 0) && (!u.side || u.x < 2.4), anim = step && u.anim === 'Idle' ? 'Walking_A' : u.anim, half = u.hp > 0 && !(u.birth > 0) && !LOOP.has(anim) && !anim.includes('Spin'); // 歩きながら攻撃: 上半身は攻撃、足は歩き
     P.g.position.set(u.x, 0, u.z); P.g.rotation.y = u.ry; const key = LOOP.has(anim) ? anim : anim + (half ? '^|' : '|') + (u.n || 0) + '|' + Math.round((u.cdMax || 0) - (u.cd || 0) < 0.9 ? 1 : 0) + '|' + (u.dead ? 1 : 0);
     if (P.key !== key) { const nm = half ? anim + '^' : anim, c = A.clips[nm], a = P.acts[nm] ||= P.mixer.clipAction(c), o = P.now; if (!LOOP.has(anim)) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } a.reset().setEffectiveWeight(1).setEffectiveTimeScale(u.anim.includes('Attack') || u.anim.includes('Shoot') ? Math.max(1, (u.rate || 1) * c.duration * 0.95) : u.anim.startsWith('Spawn') ? c.duration / 1.1 : 1); if (o && o !== a) { a.fadeIn(0.1); o.fadeOut(0.1); } a.play(); P.now = a; P.key = key; }
-    if (P.key.startsWith('Walking_A')) P.now.setEffectiveTimeScale(u.side ? (step ? -0.8 : 1) : v > 1.5 ? 1.45 : 0.85);
+    if (P.key.startsWith('Walking_A')) P.now.setEffectiveTimeScale(u.side ? (step ? -0.8 : 1) : v > 1.5 ? 1.45 * v / 2.4 : 0.85); else if (P.key === 'Running_A') P.now.setEffectiveTimeScale(Math.max(1, v / 5));
     const legs = half ? (step ? 'Walking_A_' : 'Idle_') : ''; if (P.legs !== legs) { if (P.leg) P.leg.fadeOut(0.12); P.legs = legs; P.leg = legs ? P.acts[legs] ||= P.mixer.clipAction(A.clips[legs]) : null; if (P.leg) P.leg.reset().setEffectiveWeight(1).fadeIn(0.1).play(); } if (P.leg && step) P.leg.setEffectiveTimeScale(back ? -0.8 : 0.85);
     P.mixer.update(dt); P.flash = Math.max(0, P.flash - dt * 6); for (const m of P.mats) { m.emissiveIntensity = P.flash * (u.size > 1.3 ? 0.1 : 0.2) + (u.guard > 0 ? 0.13 : 0); }
-    P.hp.visible = u.hp > 0 && !(u.birth > 0) && u.bar !== false && u.max < 1e200; P.fill.scale.x = Math.max(0.001, 1.04 * u.hp / u.max); P.fill.position.x = -0.52 * (1 - u.hp / u.max); P.hp.quaternion.copy(P.g.quaternion).invert().multiply(cam.quaternion);
+    P.hp.visible = u.hp > 0 && !(u.birth > 0) && u.bar !== false && u.max < 1e290; P.fill.scale.x = Math.max(0.001, 1.04 * u.hp / u.max); P.fill.position.x = -0.52 * (1 - u.hp / u.max); P.hp.quaternion.copy(P.g.quaternion).invert().multiply(cam.quaternion);
     if (u.hp <= 0 && u.side) { P.gone = (P.gone || 0) + dt; if (P.gone > 1.1) P.g.position.y = -(P.gone - 1.1) * 1.6; P.g.visible = P.gone < 2.2; }
   }
 
