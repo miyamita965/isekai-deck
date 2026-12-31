@@ -29,6 +29,12 @@ test('閉じる直前の少しが届いていなくても、たずねずに続�
   for (const [sec, asks] of [[20, 0], [900, 1]]) { const h = await broker(), H = hubsOf(h), a = await dev(H, newLink()); await a.y.take(); a.play(30); await a.y.push(); await zz(120); a.y.close(); const b = await dev(H, newLink(a.link.k)); await b.y.take(); b.play(45); await b.y.push(); await zz(120); b.y.close();
     const l = JSON.parse(a.saved), a2 = await dev(H, cleanLink({ ...l, vv: { ...l.vv, [l.dev]: l.vv[l.dev] + 1 }, loose: sec }), { n: 31, pick: 'theirs' }); await a2.y.take(); assert.deepEqual([a2.n, a2.asked], [45, asks]); }
 });
+test('返事が遅れて届いても、直前まで遊んだ分が残る', async () => {
+  const h = await broker(), H = hubsOf(h), a = await dev(H, newLink()); await a.y.take(); a.play(32); await a.y.push(); await zz(120);
+  const slow = (...x) => { const c = mqtt.connect(...x), pub = c.publish.bind(c); c.publish = (t, m, o, f) => { setTimeout(() => pub(t, m, o, f), t.endsWith('/doc') ? 600 : 0); return c; }; return c; };
+  const b = { n: 0 }, l = newLink(a.link.k); b.y = await createSync({ connect: slow, hubs: H, link: l, name: 'b', wait: 250, limit: 900, get: () => ({ n: b.n }), on: { adopt: x => { b.n = x.n; }, rest() {}, choose: async () => 'mine', keep() {}, newer() {} } }); open.push(b.y); await b.y.take(); assert.equal(b.n, 32); await zz(700); b.n = 40; b.y.play(5);
+  await a.y.take(); await zz(1500); assert.equal(a.n, 40); assert.equal(a.y.mode, 'on'); assert.equal(b.y.mode, 'rest'); assert.equal(a.asked, 0);
+});
 test('問いかけが届かず両方が動いても、進んだ記録は黙って消えない', async () => {
   const h = await broker(), H = hubsOf(h), k = secret(), a = await dev(H, { ...newLink(k), loose: 1e9 }, { n: 500, pick: 'mine' }), b = await dev(H, { ...newLink(k), loose: 1e9 }, { n: 7, pick: 'theirs' }); await Promise.all([a.y.take(), b.y.take()]); await zz(500); assert.ok(a.asked + b.asked > 0); assert.equal(a.n, 500); assert.equal(b.n, 500);
 });

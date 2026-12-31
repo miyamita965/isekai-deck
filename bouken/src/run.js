@@ -1,8 +1,8 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, BLESS, BOSSES, TRAIT } from './data.js?v=9';
-import * as C from './core.js?v=9';
-import { createBattle } from './battle.js?v=9';
-import { EVENTS } from './events.js?v=9';
+import { FOES, BOSSES, TRAIT } from './data.js?v=10';
+import * as C from './core.js?v=10';
+import { createBattle } from './battle.js?v=10';
+import { EVENTS } from './events.js?v=10';
 export const WAVES = 4, CHOOSE = 15, THINK = 25, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0, gauge: 0, event: null }; let b, B, raidT = 0, age = 0, falls = 0, full = 0, quiet = 0;
@@ -40,7 +40,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   run.answer = i => {
     if (run.phase !== 'event') return; const e = run.event, o = e.opts[i], first = !s.book.e[e.id]; s.book.e[e.id] = 1; run.event = null; run.phase = 'fight'; run.wait = 0.8;
     const text = o[2]({ rand, gold: m => put({ k: 'g', v: Math.ceil(C.goldRate(s) * m), c: 6 }, spot()), give: v => put({ k: 'g', v, c: 6 }, spot()), loot: n => { for (let q = 0; q < n; q++) loot(spot(), s.floor + 4, q); }, item: (luck, r) => { const it = C.rollItem(s, s.floor, rand, luck + (B.luck || 0)); if (it.r < r) { it.r = r; C.withMark(it, rand); } put({ k: 'i', i: it }, spot()); }, relic: () => relic(spot()),
-      bless: n => { for (let q = 0; q < n; q++) { const c = pick(BLESS); s.cards.push(c.id); on('blessed', { c }); } run.refresh(); }, hurt: f => { for (const u of b.units) if (!u.side && u.hp > 0) u.hp = Math.max(1, u.hp * (1 - f)); }, heal: () => b.heal(1), ambush: k => { run.trap = k; }, gauge: () => { run.gauge = 100; }, skip: n => { const old = s.top; s.floor = Math.min(C.DEEP, s.floor + n); const up = s.floor > s.top; s.best = Math.max(s.best, s.floor); s.top = Math.max(s.top, s.floor); on('floor', { up, jump: n, old }); }, pay: f => { const g = Math.floor(s.gold * f); s.gold -= g; return g; },
+      bless: n => { for (let q = 0; q < n; q++) { const c = pick(C.blessable(s)); s.cards.push(c.id); on('blessed', { c }); } run.refresh(); }, hurt: f => { for (const u of b.units) if (!u.side && u.hp > 0) u.hp = Math.max(1, u.hp * (1 - f)); }, heal: () => b.heal(1), ambush: k => { run.trap = k; }, gauge: () => { run.gauge = 100; }, skip: n => { const old = s.top; s.floor = Math.min(C.DEEP, s.floor + n); const up = s.floor > s.top; s.best = Math.max(s.best, s.floor); s.top = Math.max(s.top, s.floor); on('floor', { up, jump: n, old }); }, pay: f => { const g = Math.floor(s.gold * f); s.gold -= g; return g; },
       reforge: () => { const L = s.party.flatMap(h => [s.on[h]?.w, s.on[h]?.c]).filter(Boolean); if (!L.length) return '「なんだ、手ぶらか」と亡霊は消えた。'; const it = pick(L), cap = C.maxRare(s.top); if (it.r < cap && rand() < (it.r < 4 ? 0.6 : 0.3)) { const was = C.itemName(it); it.r++; delete it.m; C.withMark(it, rand); C.found(s, it); run.refresh(); return `${was}が、${C.itemName(it)}に生まれ変わった！`; } it.l = Math.min(9999, it.l + 3); run.refresh(); return `${C.itemName(it)}がきたえられ、3階ぶん強くなった。`; } });
     if (run.due) { run.due = false; bestow(); }
     on('told', { e, text, first });
@@ -57,7 +57,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     const due = Math.floor(s.floor / 2) > Math.floor(from / 2); quiet++; if (s.top >= 4 && rand() < Math.min(0.6, 0.035 * quiet) * (1 + Math.min(2, B.event || 0))) { meet(); run.due = due; return; }
     if (due) bestow(); else run.wait = 0.9 / b.walk;
   }
-  function bestow() { const a = [...BLESS]; run.offer = Array.from({ length: 3 }, () => a.splice(Math.floor(rand() * a.length), 1)[0]); run.phase = 'choose'; run.wait = CHOOSE; on('offer', {});
+  function bestow() { const a = C.blessable(s); run.offer = Array.from({ length: 3 }, () => a.splice(Math.floor(rand() * a.length), 1)[0]); run.phase = 'choose'; run.wait = CHOOSE; on('offer', {});
   }
   run.choose = i => { if (run.phase !== 'choose') return; const c = run.offer[i]; s.cards.push(c.id); run.offer = null; run.phase = 'fight'; run.wait = 0.4; run.refresh(); on('blessed', { c }); };
   run.retreat = f => { if (run.mode !== 'dive') return; s.floor = Math.max(1, Math.min(s.best, f)); s.cards = []; run.offer = null; begin(); on('floor', {}); };

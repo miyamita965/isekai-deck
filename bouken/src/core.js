@@ -1,5 +1,5 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, EVOLVE } from './data.js?v=9';
+import { HEROES, GEAR, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, EVOLVE } from './data.js?v=10';
 export const BAG = 48, PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 export const heroOf = id => HEROES.find(h => h.id === id);
 export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: GEAR.flatMap(() => RARE.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0) }, drops: [], junk: 0, last: now });
@@ -87,6 +87,7 @@ export const lvCost = l => Math.round(9 * 1.16 ** (l - 1));
 export function levelUp(s, hid) { const c = lvCost(s.lv[hid]); if (s.gold < c) return false; s.gold -= c; s.lv[hid]++; return true; }
 export const starPow = s => 1 + STAR * s.stars;
 export const DOUBLE = 25; // この Lv ごとに、攻撃と体力が2倍
+export const blessN = (s, id) => s.cards.reduce((n, c) => n + (c === id), 0), blessable = s => BLESS.filter(b => blessN(s, b.id) < b.max); // 持っている数 / まだ重ねて効く加護
 export const sumBless = cards => { const o = { atk: 0, spd: 0, hp: 0, leech: 0, crit: 0, cd: 0, boom: 0, thorn: 0, loot: 0, chain: 0, regen: 0, gold: 0 }; for (const c of cards) { const b = BLESS.find(b => b.id === c); if (b) for (const k in b.fx) o[k] += b.fx[k]; } o.regen = Math.min(0.6, o.regen); return o; }; // 重ねても無敵にはならない
 export function stats(hid, lv, gear = {}, B = sumBless([]), star = 1, pm = null) {
   const h = heroOf(hid), x = { atk: 0, spd: 0, hp: 0, leech: 0, crit: 0, gold: 0 }, mk = {}; for (const i of [gear.w, gear.c]) if (i) { const a = affix(i); x[a.stat] += a.n / 100; const m = markOf(i); if (m) mk[m.id] = (mk[m.id] || 0) + markVal(i); }
@@ -126,7 +127,7 @@ export function clean(o, now) {
   if (!o || typeof o !== 'object' || o.v !== 2) return null; const n = (v, lo, hi, d = lo) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, z = (...a) => Math.floor(n(...a)), s = fresh(now);
   s.gold = n(o.gold, 0, BIG); s.perm = PERM.map((p, i) => z(o.perm?.[i], 0, p.max || 700)); s.top = z(o.top, 1, DEEP); s.best = z(o.best, 1, s.top); s.floor = z(o.floor, 1, s.best); s.stars = z(o.stars, 0, 1e5); s.kills = z(o.kills, 0, 1e12); s.walk = n(o.walk, 0, 1e12); s.uid = z(o.uid, 1, 1e12); s.last = n(o.last, 0, now, now); s.junk = z(o.junk, 0, 6);
   s.relic = RELIC.map((_, i) => z(o.relic?.[i], 0, RELIC_MAX)); const bk = o.book || {}; for (const k of ['w', 'u', 'f']) s.book[k] = s.book[k].map((_, i) => z(bk[k]?.[i], 0, 1e12)); for (const k in (bk.e && typeof bk.e === 'object' ? bk.e : {})) if (/^[a-z]{2,12}$/.test(k) && Object.keys(s.book.e).length < 60) s.book.e[k] = 1;
-  for (const h in s.lv) s.lv[h] = z(o.lv?.[h], 1, 5000); s.hoard = LOOT.map((_, i) => z(o.hoard?.[i], 0, 1e15)); s.cards = (Array.isArray(o.cards) ? o.cards : []).filter(c => BLESS.some(b => b.id === c)).slice(0, 60);
+  for (const h in s.lv) s.lv[h] = z(o.lv?.[h], 1, 5000); s.hoard = LOOT.map((_, i) => z(o.hoard?.[i], 0, 1e15)); s.cards = (Array.isArray(o.cards) ? o.cards : []).filter(c => BLESS.some(b => b.id === c)).slice(0, 3000);
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
   s.bag = (Array.isArray(o.bag) ? o.bag : []).slice(0, BAG).map(item).filter(Boolean);

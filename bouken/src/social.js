@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT, PERM } from './data.js?v=9';
-import * as C from './core.js?v=9';
-import { isId } from './net.js?v=9';
+import { HEROES, LOOT, PERM } from './data.js?v=10';
+import * as C from './core.js?v=10';
+import { isId } from './net.js?v=10';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -9,8 +9,11 @@ export const WORDS = [
   ['旅団', '一味', '騎士団', '探検隊', 'ギルド', '同盟'],
 ];
 export const HELLO = ['はじめまして！', 'すごい宝の山！', '助っ人ありがとう！', '一緒に巨人を倒そう！', '交換しませんか？', '腕試し、楽しかった！', 'その装備かっこいい！', 'また来るね！'];
-export const okName = n => Array.isArray(n) && n.length === 3 && n.every((v, i) => Number.isInteger(v) && v >= 0 && v < WORDS[i].length);
-export const nameOf = n => okName(n) ? WORDS.map((w, i) => w[n[i]]).join('') : '名のない一団';
+// 自分で決めた名前。人に見えるので、使える文字と長さをしぼり、よくある悪い言葉と、電話番号のような長い数字は受け付けない
+export const NAME_MAX = 10; const BAD = /死ね|しね$|殺す|ころす|きちがい|キチガイ|ちんこ|チンコ|ちんぽ|チンポ|まんこ|マンコ|セックス|せっくす|レイプ|うんこ|ウンコ|fuck|shit|bitch|nigg|porn|sex$|^sex|rape|hitler/i;
+export function cleanName(t) { const n = [...String(t ?? '').normalize('NFKC').replace(/[^\p{L}\p{N}ー・_\- !?☆★♪]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, NAME_MAX).join('').trim(); return /[\p{L}\p{N}]/u.test(n) && !BAD.test(n.replace(/[ ・_\-]/g, '')) && !/\d{6}/.test(n.replace(/[^\p{L}\p{N}]/gu, '')) ? n : ''; }
+export const okName = n => typeof n === 'string' ? n !== '' && cleanName(n) === n : Array.isArray(n) && n.length === 3 && n.every((v, i) => Number.isInteger(v) && v >= 0 && v < WORDS[i].length);
+export const nameOf = n => typeof n === 'string' ? cleanName(n) || '名のない一団' : okName(n) ? WORDS.map((w, i) => w[n[i]]).join('') : '名のない一団';
 export const randomName = (r = Math.random) => WORDS.map(w => Math.floor(r() * w.length));
 export const LIMIT = { gift: 5, duel: 5, raid: 5, income: 40 }, RAID_MAX = 1500, GOALS = [300, 1000, 2500, 5000, 10000, 20000], WAIT = 2 * 864e5;
 const DAY = 864e5; export const day = now => Math.floor((now + 9 * 36e5) / DAY); // 日本時間の0時で切り替え
@@ -19,11 +22,11 @@ export const pack = i => i ? [i.t, i.r, i.l, i.a, i.q, ...(i.m ? [i.m] : [])] : 
 export const unpack = (a, maxL) => Array.isArray(a) ? C.cleanItem({ t: a[0], r: a[1], l: a[2], a: a[3], q: a[4], m: a[5] }, maxL) : null;
 const same = (a, b) => JSON.stringify(pack(unpack(a))) === JSON.stringify(pack(unpack(b)));
 const zero = () => ({ c: 0, hi: [0, 0], h: 0, d: [0, 0], g: [], gs: 0, of: 0, an: 0, cd: 0, dd: 0, gd: 0, os: 0 });
-export const freshSocial = () => ({ v: 1, on: false, key: null, name: randomName(), shops: {}, out: {}, seen: {}, log: [], hide: [], day: 0, used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0, fame: 0, helper: null, table: null, escrow: {}, offers: [] });
+export const freshSocial = () => ({ v: 1, on: false, key: null, name: randomName(), named: false, shops: {}, out: {}, seen: {}, log: [], hide: [], day: 0, used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0, fame: 0, helper: null, table: null, escrow: {}, offers: [] });
 export function cleanSocial(o) {
   const f = freshSocial(); if (!o || o.v !== 1) return f; const peers = (v, fix) => Object.fromEntries(Object.entries(obj(v)).filter(([k, x]) => isId(k) && x).map(([k, x]) => [k, fix(x)]));
   const two = a => Array.isArray(a) ? [n(a[0]), n(a[1])] : [0, 0], U = obj(o.used), H = obj(o.helper);
-  return { ...f, key: o.key && typeof o.key.d === 'string' ? o.key : null, on: !!o.on && !!o.key, name: okName(o.name) ? o.name : f.name, shops: obj(o.shops), day: n(o.day), pts: n(o.pts, RAID_MAX), claimed: n(o.claimed, GOALS.length), fame: n(o.fame), hide: (Array.isArray(o.hide) ? o.hide : []).filter(isId),
+  return { ...f, key: o.key && typeof o.key.d === 'string' ? o.key : null, on: !!o.on && !!o.key, name: okName(o.name) ? o.name : f.name, named: !!o.named && okName(o.name), shops: obj(o.shops), day: n(o.day), pts: n(o.pts, RAID_MAX), claimed: n(o.claimed, GOALS.length), fame: n(o.fame), hide: (Array.isArray(o.hide) ? o.hide : []).filter(isId),
     used: { gift: n(U.gift), duel: n(U.duel), raid: n(U.raid), income: n(U.income) }, table: unpack(o.table && pack(o.table)),
     out: peers(o.out, x => ({ c: n(x.c), hi: two(x.hi), h: n(x.h), d: two(x.d), g: (Array.isArray(x.g) ? x.g : []).filter(g => Array.isArray(g) && unpack(g[1])).slice(-3), gs: n(x.gs), of: Array.isArray(x.of) ? x.of : 0, an: Array.isArray(x.an) ? x.an : 0, cd: n(x.cd), dd: n(x.dd), gd: n(x.gd), os: n(x.os) })),
     seen: peers(o.seen, x => ({ c: n(x.c), hi: n(x.hi), h: n(x.h), d: two(x.d), g: n(x.g), of: n(x.of) })), escrow: Object.fromEntries(Object.entries(obj(o.escrow)).filter(([k, x]) => isId(k) && x && unpack(x.give) && unpack(x.want)).map(([k, x]) => [k, { q: n(x.q), give: x.give, want: x.want, t: n(x.t, 1e14), name: okName(x.name) ? x.name : f.name }])),

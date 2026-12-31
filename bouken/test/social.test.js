@@ -43,3 +43,7 @@ test('古い版の記録は、名前と鍵だけ残して最初から。途中�
   const o = parse(JSON.stringify({ s: s0, S: S0 }), now); assert.deepEqual([o.s.gold, o.s.top, C.hoardCount(o.s), o.S.table, o.S.fame, Object.keys(o.S.escrow).length], [0, 1, 0, null, 0, 0]); assert.equal(o.S.key.d, 'k'); assert.deepEqual(o.S.name, S0.name); assert.deepEqual(o.S.out[A].of, [2, 0, 0]);
   const again = parse(JSON.stringify({ s: { ...o.s, gold: 7 }, S: o.S }), now); assert.equal(again.s.gold, 7); assert.ok(!again.old);
 });
+test('自分で決めた名前: 使える文字だけを通し、保存・通信・前の版の名前もそのまま使える', () => {
+  assert.equal(S.cleanName(' ﾀﾛｳ '), 'タロウ'); assert.equal(S.cleanName('<b>あ"&\'</b>'), 'bあb'); assert.equal([...S.cleanName('あ'.repeat(30))].length, S.NAME_MAX); for (const t of ['', '   ', '☆☆', null, '09012345678', 'fuck you', 'f u c k', '死ね']) assert.equal(S.cleanName(t), '', String(t));
+  const [a, b] = pair(); a.S.name = 'ゆうしゃ☆'; a.S.named = true; assert.equal(S.readCamp({ ...S.body(a.S, a.s), t: now }, now).name, 'ゆうしゃ☆'); S.hello(a.S, b.id, 1); const e = post(a, b); assert.equal(S.nameOf(e[0].name), 'ゆうしゃ☆'); const c = S.cleanSocial(JSON.parse(JSON.stringify(a.S))); assert.deepEqual([c.name, c.named], ['ゆうしゃ☆', true]); assert.equal(S.cleanSocial({ ...a.S, name: '<img>' }).named, false); assert.ok(S.okName([0, 0, 0])); assert.equal(S.readCamp({ ...S.body(a.S, a.s), n: '<img src=x>', t: now }, now), null);
+});

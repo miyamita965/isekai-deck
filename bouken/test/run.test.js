@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/core.js';
 import { createRun } from '../src/run.js';
-import { HEROES, RELIC, ULT } from '../src/data.js';
+import { HEROES, RELIC, ULT, BLESS } from '../src/data.js';
 import { EVENTS } from '../src/events.js';
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 export function play(min, seed, busy, s = C.fresh(0)) {
@@ -59,4 +59,8 @@ test('奥義は顔ぶれで変わり、全部使える', () => {
 });
 test('12分遊ぶと、遺物・強敵・出来事・図鑑が少しずつ開く', () => {
   const { s } = play(12, 31, true); const n = C.bookCount(s); console.log(`12分: 図鑑${n} 遺物${s.relic.filter(Boolean).length}種${s.relic.reduce((a, b) => a + b)}段 出来事${Object.keys(s.book.e).length} 黄金${s.book.f[8]} いちばん上の希少さ${s.book.w.reduce((m, v, k) => v ? Math.max(m, k % 10) : m, 0)}`); assert.ok(s.relic.some(Boolean) && Object.keys(s.book.e).length > 1); assert.ok(n > 15 && n < 60);
+});
+test('加護: 重ねた合計の表示が実際の効き目と同じ。上限に届いた物は出ない。開き直しても減らない', () => {
+  for (const b of BLESS) for (const n of [1, 2, 3, 9]) { const k = Object.keys(b.fx)[0], per = b.fx[k], s = C.fresh(0); s.cards = Array(n).fill(b.id); const real = k === 'leech' ? C.team(s, C.sumBless(s.cards))[0].leech : k === 'crit' ? Math.min(0.96, C.sumBless(s.cards).crit) : C.sumBless(s.cards)[k], shown = parseFloat(b.sum(n)); assert.ok(Math.abs(shown / (k === 'loot' ? 1 : 100) - real * (k === 'boom' ? 0.25 : 1)) < 0.006, `${b.name} ×${n}: ${shown} / ${real}`); assert.equal(C.blessN(s, b.id), n); assert.ok(per > 0); }
+  const s = C.fresh(0); s.cards = ['heart', 'heart', 'heart', ...Array(120).fill('fury')]; assert.ok(!C.blessable(s).some(b => b.id === 'heart') && C.blessable(s).length === BLESS.length - 1); assert.equal(C.clean(JSON.parse(JSON.stringify(s)), 1).cards.length, 123);
 });
