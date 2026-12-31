@@ -2,7 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { clone } from '../vendor/SkeletonUtils.js';
-import { ROOM, ITEMS, FOODS, shown } from './layout.js';
+import { ROOM, ITEMS, FOODS, shown } from './layout.js?v=3';
 
 const FILES = ['props', 'moves', 'Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Barbarian'];
 const TEX = ['mage_teal', 'rogue_mustard', 'rogue_plum', 'barbarian_red', 'rogue_blue', 'barbarian_green'];

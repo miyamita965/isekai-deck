@@ -1,7 +1,7 @@
 // 店の中の動き。描画とは切り離してあり、Node だけでも動かして確かめられる。
-import { ITEMS, SEATS, PASS, SPOT, shown } from './layout.js';
-import { makeNav } from './path.js';
-import { eatTime, guestGap } from './game.js';
+import { ITEMS, SEATS, PASS, SPOT, shown } from './layout.js?v=3';
+import { makeNav } from './path.js?v=3';
+import { eatTime, guestGap } from './game.js?v=3';
 
 export const CAST = [
   { id: 'bard', name: 'バルド', role: '料理長', model: 'Barbarian', tex: 'barbarian', color: '#5b7fa6',
@@ -25,7 +25,7 @@ const BACK = Math.PI, FRONT = 0;
 
 // own: 買った物の Set / rules: game.js の rules() / on: 出来事の知らせ先
 export function createSim(own, rules, on = {}, rand = Math.random) {
-  const sim = { own, rules, time: 0, agents: [], served: 0, entered: 0, left: 0,
+  const sim = { own, rules, time: 0, agents: [], friends: [], served: 0, entered: 0, left: 0,
     pass: PASS.map(q => ({ ...q, food: null, taken: false })),
     seats: SEATS.map(q => ({ ...q, guest: null, food: null, eaten: 0, waiting: false, claimed: false })) };
   let nav, nextGuest = 0.5, guestNo = 0;
@@ -160,7 +160,7 @@ export function createSim(own, rules, on = {}, rand = Math.random) {
     if (sim.time > nextGuest) {
       const free = sim.seats.filter(s => shown(s, sim.own) && !s.guest);
       nextGuest = sim.time + guestGap(sim.rules) * (0.7 + rand() * 0.6);
-      if (free.length && !sim.agents.some(o => Math.hypot(o.x - SPOT.doorOut[0], o.z - SPOT.doorOut[1]) < 1)) { const s = pick(free), count = g => sim.agents.filter(a => !a.name && a.tex === g.tex).length, few = Math.min(...GUESTS.map(count)), g = pick(GUESTS.filter(g => count(g) === few)); guestNo++; s.claimed = false; s.guest = add({ ...g, id: 'guest' + guestNo }, SPOT.doorOut, 1.7 + rand() * 0.3, a => dine(a, s)); sim.entered++; }
+      if (free.length && !sim.agents.some(o => Math.hypot(o.x - SPOT.doorOut[0], o.z - SPOT.doorOut[1]) < 1)) { const s = pick(free), count = g => sim.agents.filter(a => !a.name && a.tex === g.tex).length, few = Math.min(...GUESTS.map(count)), g = pick(GUESTS.filter(g => count(g) === few)); guestNo++; s.claimed = false; s.guest = add({ ...g, id: 'guest' + guestNo, from: sim.friends.shift() }, SPOT.doorOut, 1.7 + rand() * 0.3, a => dine(a, s)); sim.entered++; }
     }
     for (const a of sim.agents) {
       a.run.next();
