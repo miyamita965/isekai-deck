@@ -1,8 +1,9 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=11';
-import * as C from './core.js?v=11';
-import { createBattle } from './battle.js?v=11';
-import { EVENTS } from './events.js?v=11';
+import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=12';
+import * as C from './core.js?v=12';
+import { createBattle } from './battle.js?v=12';
+import { PER } from './casino.js?v=12';
+import { EVENTS } from './events.js?v=12';
 export const WAVES = 4, CHOOSE = 15, THINK = 25, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0, gauge: 0, event: null }; let b, B, raidT = 0, age = 0, falls = 0, full = 0, quiet = 0;
@@ -29,7 +30,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
   const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 荷車へ転がる
   function drop({ t, skill, by }) {
-    s.kills++; const fi = FOES.findIndex(F => F.id === t.id); if (fi >= 0) { s.book.f[fi]++; const ti = TRAIT.findIndex(T => T.id === t.trait); if (ti >= 0) { const was = s.book.x[fi]; s.book.x[fi] |= 1 << ti; if (was !== s.book.x[fi]) on('newfoe', { t }); } } if (t.size > 1.3) s.book.b[placeAt(s.floor).no]++; if (s.top >= 8) run.gauge = Math.min(100, run.gauge + (t.size > 1.3 ? 15 : 2) * (1 + (B.ult || 0) + teamMk('gauge'))); const g = Math.ceil(C.foeGold(s.floor) * t.gold * (t.rich || 1) * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
+    s.kills++; if (s.kills % PER === 0) on('ball', {}); const fi = FOES.findIndex(F => F.id === t.id); if (fi >= 0) { s.book.f[fi]++; const ti = TRAIT.findIndex(T => T.id === t.trait); if (ti >= 0) { const was = s.book.x[fi]; s.book.x[fi] |= 1 << ti; if (was !== s.book.x[fi]) on('newfoe', { t }); } } if (t.size > 1.3) s.book.b[placeAt(s.floor).no]++; if (s.top >= 8) run.gauge = Math.min(100, run.gauge + (t.size > 1.3 ? 15 : 2) * (1 + (B.ult || 0) + teamMk('gauge'))); const g = Math.ceil(C.foeGold(s.floor) * t.gold * (t.rich || 1) * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
     const big = t.size > 1.3, bell = teamMk('bell'), n = (big ? 12 : t.prize ? 6 : t.id === 'golden' ? 4 : 1 + (rand() < 0.35)) + Math.floor(B.loot + bell + rand()) + (by?.kind === 'stab' && !by.side && skill ? 2 : 0); for (let i = 0; i < n; i++) loot(t, s.floor, i);
     if (big || t.prize || rand() < 0.13 + Math.min(1, B.loot) * 0.1) for (let i = 0; i < (t.prize || 1); i++) gain(C.rollItem(s, s.floor, rand, (big ? 0.1 : t.prize ? 0.06 : 0) + (B.luck || 0) + teamMk('luck')), t);
     if (big && s.top >= 10 && (rand() < 0.12 || !s.relic.some(Boolean) && !s.drops.some(d => d.k === 'r'))) relic(t);
@@ -58,7 +59,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     const due = Math.floor(s.floor / 2) > Math.floor(from / 2); quiet++; if (s.top >= 4 && rand() < Math.min(0.6, 0.035 * quiet) * (1 + Math.min(2, B.event || 0))) { meet(); run.due = due; return; }
     if (due) bestow(); else run.wait = 0.9 / b.walk;
   }
-  function bestow() { const a = C.blessable(s); run.offer = Array.from({ length: 3 }, () => a.splice(Math.floor(rand() * a.length), 1)[0]); run.phase = 'choose'; run.wait = CHOOSE; on('offer', {});
+  function bestow() { const a = C.blessable(s); const L = Array.from({ length: 3 }, () => a.splice(Math.floor(rand() * a.length), 1)[0]); if (s.auto.on) { const c = C.autoPick(s, L, rand); s.cards.push(c.id); run.wait = Math.max(run.wait, 0.9 / b.walk); run.refresh(); on('blessed', { c, auto: 1 }); return; } run.offer = L; run.phase = 'choose'; run.wait = CHOOSE; on('offer', {});
   }
   run.choose = i => { if (run.phase !== 'choose') return; const c = run.offer[i]; s.cards.push(c.id); run.offer = null; run.phase = 'fight'; run.wait = 0.4; run.refresh(); on('blessed', { c }); };
   run.retreat = f => { if (run.mode !== 'dive') return; s.floor = Math.max(1, Math.min(s.best, f)); s.cards = []; run.offer = null; begin(); on('floor', {}); };
@@ -71,7 +72,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   run.step = dt => {
     if (run.mode === 'dive' && s.top >= 8 && run.phase === 'fight') { if (b.foes) run.gauge = Math.min(100, run.gauge + dt * 1.5 * (1 + (B.ult || 0))); if (run.gauge >= 100 && b.foes && !b.v) { full += dt; if (full > 14) run.ult(); } }
     if (run.phase === 'event') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0) run.answer(run.event.opts.length - 1); return; }
-    if (run.phase === 'choose') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0) run.choose(Math.floor(rand() * 3)); return; }
+    if (run.phase === 'choose') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0 || s.auto.on) run.choose(run.offer.indexOf(C.autoPick(s, run.offer, rand))); return; }
     if (run.phase === 'wipe') { b.step(dt); if ((run.wait -= dt) <= 0) { s.floor = Math.max(1, C.checkpoint(s.floor) - 5 * Math.min(4, Math.floor(falls++))); s.cards = []; begin(); on('floor', {}); } return; }
     if (run.phase === 'done') { b.step(dt); return; }
     b.step(dt); if (run.mode === 'dive') { walk(dt); if (b.foes && !b.v) { const calm = age < 25; age += dt; if (age >= 25) { if (calm) on('rage', {}); for (const u of b.units) if (u.side) u.atk = Math.min(C.BIG, u.atk * (1 + 0.12 * dt)); } } } // にらみ合いが長引くと、敵が怒って強くなる

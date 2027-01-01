@@ -18,7 +18,7 @@ export function play(min, seed, busy, s = C.fresh(0)) {
 }
 test('10分で十分に進み、宝が山になる', () => {
   for (const busy of [false, true]) { const { s, ev, log } = play(10, 5, busy); console.log((busy ? 'よく触る ' : '放置ぎみ ') + log.join(' / ') + ` → ${s.best}階 Lv${s.party.map(h => s.lv[h])} 宝${C.hoardCount(s)} 装備${ev.item}(英雄以上${ev.rare}) 全滅${ev.wipe} 加護${ev.offer}`);
-    assert.ok(s.best >= 6 && s.best < 120); assert.ok(C.hoardCount(s) > 150); assert.ok(ev.item >= 12); }
+    assert.ok(s.best >= 6 && s.best < 170); assert.ok(C.hoardCount(s) > 150); assert.ok(ev.item >= 12); }
 });
 test('1時間続けても止まらず、奉納でまた伸びる', () => {
   const a = play(60, 9, true); console.log('1時間 ' + a.log.join(' / ') + ` → ${a.s.best}階 宝${C.hoardCount(a.s)} 全滅${a.ev.wipe} 星${C.riteStars(a.s)}`); const top = a.s.best, pc = C.bookCount(a.s) / C.BOOK_ALL; console.log(`1時間の図鑑 ${C.bookCount(a.s)} / ${C.BOOK_ALL} (${(pc * 100).toFixed(1)}%)`); assert.ok(pc < 0.15 && top < 560, '集めきるのが早すぎる'); assert.ok(C.rite(a.s) > 0); assert.equal(C.hoardCount(a.s), 0);
@@ -84,4 +84,31 @@ test('v10 の記録から引き継ぐ: 図鑑・装備・宝・強化が1つも�
 test('深い所まで持ち物・加護・強化をそろえても、数が壊れない', () => {
   const s = C.fresh(0), r = seeded(21); s.top = s.best = s.floor = 900; for (const h in s.lv) s.lv[h] = 1500; s.cards = BLESS.flatMap(b => Array(6).fill(b.id)); s.relic = s.relic.map(() => 10); s.perm = PERM.map(p => Math.min(p.max || 60, 60));
   for (let k = 0; k < 6; k++) { s.party = HEROES.slice(k * 10, k * 10 + 4).map(h => h.id); s.bag = []; for (let i = 0; i < 60; i++) C.addItem(s, C.rollItem(s, 900, r)); C.wearBest(s); const run = createRun(s, { rand: r }); for (let i = 0; i < 1500; i++) { run.step(0.05); if (i % 20 === 0) for (const p of s.party) run.cast(p); } assert.ok(run.battle.units.every(u => Number.isFinite(u.hp + u.x + u.z) && u.spd <= 8 && !(u.leech > 0.2))); assert.ok(Number.isFinite(s.gold) && s.drops.length < 200); } assert.ok(C.clean(JSON.parse(JSON.stringify(s)), 1));
+});
+import * as K from '../src/casino.js';
+import { body, readCamp, freshSocial } from '../src/social.js';
+test('敵が来てから打ちかかるまで待たせない', () => {
+  for (const [party, floor, lv, walk] of [[['bard', 'leaf'], 3, 12, 0], [['gareth', 'leaf', 'mira'], 30, 110, 10], [['gareth', 'bard', 'mira'], 80, 260, 40]]) {
+    const s = C.fresh(0); s.top = s.best = s.floor = floor; s.party = party; for (const h in s.lv) s.lv[h] = lv; s.perm[PERM.findIndex(p => p.id === 'walk')] = walk; let t = 0, see = null, done = false; const L = [];
+    const mark = () => { if (see !== null && !done) { done = true; L.push(t - see); } }, run = createRun(s, { rand: seeded(7), on: (k, e) => { if ((k === 'hit' || k === 'shot') && !e.a.side || k === 'skill' && !e.u.side) mark(); } });
+    for (let i = 0; i < 7200; i++) { t += 1 / 60; if (i % 600 === 0) s.floor = floor; run.step(1 / 60); if (run.offer) run.choose(0); if (run.event) run.answer(run.event.opts.length - 1); if (!run.battle.units.some(u => u.side && u.hp > 0 && u.x < 4.6)) { see = null; done = false; } else see ??= t; }
+    L.sort((a, b) => a - b); console.log(`出会いから一撃まで 中央${L[L.length >> 1].toFixed(2)}秒 9割${L[Math.floor(L.length * .9)].toFixed(2)}秒 (${L.length}回)`); assert.ok(L.length > 12 && L[Math.floor(L.length * .9)] < 0.35);
+  }
+});
+test('加護の自動選択: 止まらずに選び続け、優先した加護を選ぶ。入れたままになる', () => {
+  const s = C.fresh(0); s.auto = { on: true, like: ['fury'] }; for (const h in s.lv) s.lv[h] = 60; let stop = 0, n = 0; const run = createRun(s, { rand: seeded(3), on: k => { if (k === 'blessed') n++; } }); for (let i = 0; i < 6000; i++) { run.step(0.05); if (run.phase === 'choose') stop++; if (run.event) run.answer(run.event.opts.length - 1); }
+  assert.equal(stop, 0); assert.ok(n > 3, String(n)); assert.equal(C.autoPick(s, [BLESS[1], BLESS[0], BLESS[2]], Math.random).id, 'fury'); assert.deepEqual(C.clean(JSON.parse(JSON.stringify(s)), 1).auto, s.auto); assert.deepEqual(C.clean({ ...s, auto: { on: 1, like: ['x', 'fury', 'fury'] } }, 1).auto, { on: true, like: ['fury'] });
+});
+test('カジノ: 100体で1玉。玉は賭けた分より減らず、戻りは公平に近い', () => {
+  const r = seeded(99), s = C.fresh(0); s.kills = 250; assert.equal(K.balls(s), 2); assert.equal(K.toNext(s), 50); for (const b of [0, -1, 1.5, 3, NaN, Infinity]) { assert.equal(K.spin(s, b, r), null); assert.equal(K.deal(s, b, r), false); assert.equal(K.fxOpen(s, 1, 5, b), false); assert.equal(K.race(s, K.raceCard(r, [0, 1, 2, 3, 4, 5]), 0, b, r), null); }
+  for (let i = 0; i < 20000; i++) { const b = K.balls(s); if (b < 1) s.kills += 1000; const bet = Math.max(1, Math.floor(K.balls(s) * r())); const k = i % 4; if (k === 0) K.spin(s, bet, r); if (k === 1) K.race(s, K.raceCard(r, [...Array(9).keys()]), Math.floor(r() * 6), bet, r); if (k === 2 && K.deal(s, bet, r)) while (!s.casino.bj.end) r() < .2 && K.canDouble(s) ? K.double(s) : r() < .5 ? K.hit(s) : K.stand(s); if (k === 3) { K.fxOpen(s, r() < .5 ? 1 : -1, K.LEVER[i % 3], bet); for (let q = 0; q < 20; q++) K.fxTick(s, r); K.fxClose(s); } assert.ok(Number.isInteger(s.casino.net) && K.balls(s) >= 0, `${k} ${s.casino.net}`); if (i % 500 === 0) assert.deepEqual(C.clean(JSON.parse(JSON.stringify(s)), 1).casino, s.casino); }
+  const q = C.fresh(0); q.kills = 1e14; let back = 0; for (let i = 0; i < 4e5; i++) back += K.spin(q, 1, r).back; assert.ok(back / 4e5 > .88 && back / 4e5 < 1.05, 'スロット ' + back / 4e5);
+  for (let i = 0; i < 500; i++) { q.casino.bj = null; const c = K.raceCard(r, [...Array(9).keys()]), R = K.race(q, c, 0, 10, r); assert.equal(new Set(R.order).size, 6); assert.equal(R.time.indexOf(Math.min(...R.time)), R.order[0]); for (let t = 0; t < 12; t += .25) for (let k = 0; k < 6; k++) { const x = K.runAt(R, k, t); assert.ok(x >= 0 && x <= 1); } }
+  assert.equal(K.total([0, 12]).n, 21); assert.equal(K.total([0, 13, 8]).n, 21); assert.equal(K.total([9, 22, 1]).n, 22);
+});
+test('カジノ: 途中で閉じても続きから。こわれた記録と、よその番付の値は直す', () => {
+  const r = seeded(5), s = C.fresh(0); s.kills = 1000; do { s.casino.bj = null; s.casino.net = 0; K.deal(s, 4, r); } while (s.casino.bj.end); K.fxOpen(s, -1, 20, 3); assert.equal(K.balls(s), 3); const o = C.clean(JSON.parse(JSON.stringify(s)), 1); assert.deepEqual(o.casino, s.casino); K.stand(o); assert.ok(o.casino.bj.end);
+  const bad = C.clean({ ...JSON.parse(JSON.stringify(s)), casino: { net: -1e9, bj: { me: [1, 1], foe: [2, 3], deck: [] }, fx: { p: 'x', pos: { lev: 999 } } } }, 1).casino; assert.equal(bad.net, -10); assert.equal(bad.bj, null); assert.equal(bad.fx.pos, null); assert.equal(bad.fx.p, 100);
+  const old = JSON.parse(JSON.stringify(s)); delete old.casino; delete old.auto; const v = C.clean(old, 1); assert.equal(K.balls(v), 10); assert.equal(v.auto.on, false);
+  const S = freshSocial(), now = 1e12; assert.equal(readCamp({ ...body(S, s), t: now }, now).balls, s.casino.net); assert.equal(readCamp({ ...body(S, C.fresh(0)), t: now }, now).balls, null); assert.equal(readCamp({ ...body(S, s), o: ['<b>'], t: now }, now).balls, null);
 });

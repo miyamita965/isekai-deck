@@ -2,7 +2,7 @@
 //  ・記録は端末の中で暗号化してから中継サーバーへ置く。鍵を持つ端末のほかは、読むことも書きかえることもできない
 //  ・動くのは1台ずつ。別の端末を開くと「ask」が届き、動いていた端末は最新の記録を渡して休む
 //  ・版は端末ごとの通し番号(vv)で比べる。片方がもう片方をすべて含むなら新しいほう、別々に進んでいたら持ち主に選んでもらう
-export const FMT = 3; // 記録の形。形を変えたら上げる。古い画面が、新しい記録を壊さないようにする
+export const FMT = 4; // 記録の形。形を変えたら上げる。古い画面が、新しい記録を壊さないようにする
 const PRE = 'bouken/sync/', SMALL = 90, MAX = 400000, C = globalThis.crypto.subtle, TE = new TextEncoder(), TD = new TextDecoder();
 const b64 = b => { let t = ''; for (const v of b) t += String.fromCharCode(v); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }, un64 = t => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 export const secret = (n = 16) => b64(globalThis.crypto.getRandomValues(new Uint8Array(n))), isSecret = t => typeof t === 'string' && /^[A-Za-z0-9_-]{22}$/.test(t);

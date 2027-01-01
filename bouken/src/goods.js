@@ -1,6 +1,6 @@
 // 集める物のデータ: 宝、遺物、加護、恒常強化。足すときは、いつも列の最後へ(前の記録は番号で覚えているため)。
-import { GEAR, FAMILY, SET } from './arms.js?v=11';
-import { TRIBE, KIND } from './cast.js?v=11';
+import { GEAR, FAMILY, SET } from './arms.js?v=12';
+import { TRIBE, KIND } from './cast.js?v=12';
 const words = s => s.trim().split(/\s*\/\s*/).map(x => x.split(':'));
 // 宝: m 3Dモデル / r 置いたときの半径 / h 高さ / s 倍率 / v 価値 / w 出やすさ / f 出はじめる階。v11 の宝は z(いちばん長い所の長さ)から、絵の側で r・h・s を決める
 export const LOOT = [...[

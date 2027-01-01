@@ -1,7 +1,7 @@
 // 戦いの動き。絵とは切り離してあり、Node だけでも動く。
 // 一団は右へ歩き続け、画面では床・敵・宝箱のほうが左へ流れる。敵が目の前に来たら足を止めて戦い、倒したらまた歩き出す。
 // x:-5.2〜5.2, z:-4.4〜-1.0 が戦場。
-const WALK = 2.4, SIGHT = 3.8, HOLD = 2.3;
+const WALK = 2.4, SIGHT = 4.6, HOLD = 2.3, DASH = 9; // SIGHT: ここまで来たら、歩きながらでも打ちかかる。DASH: 出会いがしらに踏みこむ速さ
 const CARE = new Set(['guard', 'heal']), SWING = { 6: ['2H_Melee_Attack_Stab', '1H_Melee_Attack_Stab'], 7: ['1H_Melee_Attack_Chop', '2H_Melee_Attack_Chop'], 8: ['2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice'], 9: ['Unarmed_Melee_Attack_Punch_A', 'Unarmed_Melee_Attack_Punch_B'], 10: ['2H_Melee_Attack_Slice', '2H_Melee_Attack_Chop'], 15: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Slice_Horizontal'] };
 const PALS = { cocoa: ['おもちゃの兵', 'ToySoldier', 'c_ToySoldier_Rifle', ''], necra: ['墓場の友', 'Skeleton_Warrior', 'Skeleton_Axe', ''] }; // 召喚で出てくる手下
 const B0 = { x: 4.7, z0: -4.4, z1: -1.0 };
@@ -10,7 +10,7 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
   const alive = side => b.units.filter(u => u.side === side && u.hp > 0), near = (u, side) => alive(side).sort((p, q) => dist(u, p) - dist(u, q))[0], dist = (p, q) => Math.hypot(p.x - q.x, p.z - q.z);
   function add(st, side, x, z, o = {}) { const u = { ...st, key: id++, side, x, z, ry: side ? -Math.PI / 2 : Math.PI / 2, max: st.hp, cool: 0.3 + rand() * 0.5, cd: st.cdMax ? st.cdMax * 0.5 : 0, ready: 0, anim: 'Idle', animT: 0, hold: 0, guard: 0, birth: 0, size: st.size || 1, ...o }; b.units.push(u); return u; }
   heroes.forEach((h, i) => { const u = add(h, 0, h.range > 3 ? -3.9 : -2.1, -3.7 + (i % 4) * 0.85 + (h.range > 3 ? 0.2 : 0)); u.hx = u.x; u.hz = u.z; });
-  b.meet = (st, i, n) => { const big = st.size > 1.3, up = !big && rand() < 0.3; return add(st, 1, big ? 8 : up ? 3.4 + rand() * 1.6 : 6.8 + rand() * 2.8, big ? -2.8 : B0.z0 + (i + 0.5) / n * (B0.z1 - B0.z0), up ? { birth: 1.1, anim: 'Spawn_Ground_Skeletons' } : { anim: 'Walking_A' }); }; // 前から歩いてくるか、足もとからはい出す
+  b.meet = (st, i, n) => { const big = st.size > 1.3, up = !big && rand() < 0.3; return add(st, 1, big ? 8 : up ? 5.4 + rand() * 1.4 : 6.8 + rand() * 2.8, big ? -2.8 : B0.z0 + (i + 0.5) / n * (B0.z1 - B0.z0), up ? { birth: 0.4 / Math.max(1, b.walk), anim: 'Spawn_Ground_Skeletons' } : { anim: 'Walking_A' }); }; // 前から歩いてくるか、足もとからはい出す
   b.foe = (st, i, n) => add(st, 1, st.size > 1.3 ? 2.6 : 1.3 + rand() * 3, st.size > 1.3 ? -2.8 : B0.z0 + (i + 0.5) / n * (B0.z1 - B0.z0), { birth: 1.1, anim: 'Spawn_Ground_Skeletons' });
   b.rival = (st, i) => add(st, 1, st.range > 3 ? 4 : 2.4, -3.7 + i * 0.95);
   b.clear = () => { b.units = b.units.filter(u => u.side === 0); b.shots = []; };
@@ -80,7 +80,7 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
   };
   b.cast = heroId => { const u = b.units.find(u => u.side === 0 && u.id === heroId); if (!u || u.hp <= 0 || u.cd > 0) return false; return cast(u); };
   const clampX = x => Math.max(-B0.x, Math.min(B0.x, x));
-  function shoot(a, t, d, kind, wait = 0, skill) { b.shots.push({ kind, a, t, d, wait, left: Math.max(0.12, dist(a, t) / 13), skill, x: a.x, z: a.z }); }
+  function shoot(a, t, d, kind, wait = 0, skill) { b.shots.push({ kind, a, t, d, wait, left: Math.max(0.1, dist(a, t) / (b.go && !a.side ? 24 : 13)), skill, x: a.x, z: a.z }); }
   b.strike = () => { if (b.weak <= 0) return false; b.weak = 0; b.broken = 3.5; on('break', {}); return true; };
 
   b.step = dt => {
@@ -96,13 +96,14 @@ export function createBattle({ heroes, bless, on = () => {}, rand = Math.random 
       u.animT += dt; if (u.hp <= 0) continue; if (u.birth > 0) { u.birth -= dt; continue; } u.guard = Math.max(0, u.guard - dt); if (u.summon && (u.summon -= dt) <= 0) { u.hp = 0; u.dead = b.t; u.anim = 'Death_C_Skeletons'; continue; } if (u.frozen > 0) { u.frozen -= dt; continue; } if (u.venom) { const V = u.venom; V.t -= dt; if ((V.n -= dt) <= 0) { V.n += 0.5; hurt(V.a, u, V.d * 0.5, { flat: 1 }); on('sick', { t: u }); } if (V.t <= 0) u.venom = null; if (u.hp <= 0) continue; } if (u.stun > 0) { u.stun -= dt; u.anim = 'Idle'; continue; }
       if (u.cheer > 0) u.cheer -= dt; if (u.swift > 0) u.swift -= dt; if (u.mk?.nurse) for (const m of alive(u.side)) m.hp = Math.min(m.max, m.hp + m.max * u.mk.nurse * dt); if (u.mk?.spring) u.hp = Math.min(u.max, u.hp + u.max * u.mk.spring * dt); u.cool -= dt;
       if (u.cdMax) { u.cd = Math.max(0, u.cd - dt); if (!u.cd) { u.ready += dt; if (u.ready > (u.side || u.helper ? 0.3 : 3.5) && alive(1 - u.side).some(e => e.birth <= 0 && e.x < 4.6) && !(CARE.has(u.kind) && b.units.every(m => m.side !== u.side || m.summon || m.hp > 0) && !alive(u.side).some(m => m.hp < m.max * 0.75))) cast(u); } } // 触らなくても少し待てば出る
+      if (b.go && !u.side && u.hold > 0) { if (u.swing && u.swing.t.hp <= 0) u.swing = null; if (!u.swing && !F.some(e => e.x < SIGHT && e.hp > 0)) { u.eager = true; u.hold = Math.min(u.hold, 0.06); } } // 目の前の敵がいなくなったら、振り終わりを待たずに次へ備える
       if (u.hold > 0) { u.hold -= dt; if (u.swing && (u.swing.w -= dt) <= 0) { const w = u.swing; u.swing = null; if (u.range > 3) shoot(u, w.t, u.atk, u.shot || 'orb'); else hurt(u, w.t, u.atk); } continue; }
       let e = near(u, 1 - u.side); if (b.go && !u.side && e && e.x > SIGHT) e = null;
-      if (!e) { if (!b.go || u.side) { u.anim = 'Idle'; continue; } const hx = u.hx - u.x, hz = u.hz - u.z, k = Math.min(1, dt * 1.6); u.x += Math.max(-WALK * b.walk * dt, Math.min(1.6 * b.walk * dt, hx)); u.z += hz * k; u.ry += Math.atan2(Math.sin(Math.PI / 2 - u.ry), Math.cos(Math.PI / 2 - u.ry)) * Math.min(1, dt * 8); u.anim = hx > 0.5 || b.v > 3.9 ? 'Running_A' : b.v ? 'Walking_A' : 'Idle'; continue; } // 隊列へ戻りながら歩く
+      if (!e) { u.eager = b.go && !u.side; if (!b.go || u.side) { u.anim = 'Idle'; continue; } const hx = u.hx - u.x, hz = u.hz - u.z, k = Math.min(1, dt * 1.6); u.x += Math.max(-WALK * b.walk * dt, Math.min(1.6 * b.walk * dt, hx)); u.z += hz * k; u.ry += Math.atan2(Math.sin(Math.PI / 2 - u.ry), Math.cos(Math.PI / 2 - u.ry)) * Math.min(1, dt * 8); u.anim = hx > 0.5 || b.v > 3.9 ? 'Running_A' : b.v ? 'Walking_A' : 'Idle'; continue; } // 隊列へ戻りながら歩く
       const dx = e.x - u.x, dz = e.z - u.z, d = Math.hypot(dx, dz) || 0.01, want = Math.atan2(dx, dz); u.ry += Math.atan2(Math.sin(want - u.ry), Math.cos(want - u.ry)) * Math.min(1, dt * 12);
-      const reach = u.range + Math.max(0, e.size - 1) * 0.5 + Math.max(0, u.size - 1) * 0.7;
-      if (d > reach) { u.anim = u.move > 2.5 ? 'Running_A' : 'Walking_A'; let vx = dx / d, vz = dz / d; for (const o of b.units) if (o !== u && o.hp > 0) { const r = dist(u, o); if (r < 0.95 && r > 0.01) { vx += (u.x - o.x) / r * (0.95 - r) * 2; vz += (u.z - o.z) / r * (0.95 - r) * 2; } } u.x = Math.max(-B0.x, u.x + vx * u.move * dt); if (!u.side) u.x = Math.min(B0.x, u.x); u.z = Math.max(B0.z0, Math.min(B0.z1, u.z + vz * u.move * dt)); }
-      else if (u.cool <= 0 && e.birth <= 0) { const T = 1 / (u.spd * (u.cheer > 0 ? 1.35 : 1) * (u.swift > 0 ? u.swiftK : 1)); u.cool = T; u.hold = Math.min(0.75, T * 0.9); u.swing = { w: u.hold * 0.45, t: e }; u.animT = 0; u.n = (u.n || 0) + 1; u.anim = u.range > 3 && u.shot !== 'throw' ? (u.shot === 'arrow' || u.shot === 'bullet' ? '2H_Ranged_Shoot' : 'Spellcast_Shoot') : u.gear === 4 ? '1H_Melee_Attack_Stab' : SWING[u.gear] ? SWING[u.gear][u.n % 2] : u.n % 2 ? '1H_Melee_Attack_Chop' : '1H_Melee_Attack_Slice_Diagonal'; u.rate = 0.75 / u.hold; }
+      const dash = u.eager, reach = (b.go && !u.side && u.range > 3 ? 9 : u.range) + Math.max(0, e.size - 1) * 0.5 + Math.max(0, u.size - 1) * 0.7;
+      if (d > reach) { u.anim = u.move > 2.5 ? 'Running_A' : 'Walking_A'; let vx = dx / d, vz = dz / d; for (const o of b.units) if (o !== u && o.hp > 0) { const r = dist(u, o); if (r < 0.95 && r > 0.01) { vx += (u.x - o.x) / r * (0.95 - r) * 2; vz += (u.z - o.z) / r * (0.95 - r) * 2; } } const go = dash ? Math.min(Math.max(u.move, DASH + b.v) * dt, d - reach * 0.85) : u.move * dt; u.x = Math.max(-B0.x, u.x + vx * go); if (!u.side) u.x = Math.min(B0.x, u.x); u.z = Math.max(B0.z0, Math.min(B0.z1, u.z + vz * go)); }
+      else if ((u.cool <= 0 || dash) && e.birth <= 0) { const T = 1 / (u.spd * (u.cheer > 0 ? 1.35 : 1) * (u.swift > 0 ? u.swiftK : 1)); u.cool = T; u.hold = Math.min(0.75, T * 0.9); u.swing = { w: dash ? Math.min(0.1, u.hold * 0.45) : u.hold * 0.45, t: e }; u.eager = false; u.animT = 0; u.n = (u.n || 0) + 1; u.anim = u.range > 3 && u.shot !== 'throw' ? (u.shot === 'arrow' || u.shot === 'bullet' ? '2H_Ranged_Shoot' : 'Spellcast_Shoot') : u.gear === 4 ? '1H_Melee_Attack_Stab' : SWING[u.gear] ? SWING[u.gear][u.n % 2] : u.n % 2 ? '1H_Melee_Attack_Chop' : '1H_Melee_Attack_Slice_Diagonal'; u.rate = 0.75 / u.hold * (dash ? 2 : 1); }
       else u.anim = 'Idle';
     }
     b.foes = alive(1).length; b.mates = alive(0).length;
