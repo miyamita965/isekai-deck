@@ -1,7 +1,7 @@
 // 玉の使い道。景品くじ、棚、飾り台、玉の強化、使う物の決まりごと。画面にも通信にも触らない。
 // 使った玉は s.casino.spent に足す。番付は、いま持っている玉で並ぶので、使うとその分下がる
-import { PACK } from './packs.js?v=17';
-import { balls } from './casino.js?v=17';
+import { PACK } from './packs.js?v=18';
+import { balls } from './casino.js?v=18';
 export const GRADE = [['並', '#b9b2c4', 1], ['良', '#7fd07a', 2], ['珍', '#6fb4ff', 4], ['秘', '#c58bff', 8], ['極', '#ffb04a', 15], ['神', '#ff6f8f', 30]]; // [名前, 色, 1つの力%]
 const CUT = [8, 14, 18, 21, 23, 24]; export const EACH = 24, STARS = 5, FULL = 1.5; // 棚は24種。並びの後ろほど珍しい。STARS: 重ねられる数 FULL: 棚がそろった時の倍率
 const S = (id, name, fx, txt, L) => ({ id, name, fx, txt, L });

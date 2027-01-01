@@ -1,9 +1,9 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { kinds, decoOf, readDeco, PRIZE } from './prize.js?v=17';
-import { balls, grade } from './casino.js?v=17';
-import { HEROES, LOOT, PERM } from './data.js?v=17';
-import * as C from './core.js?v=17';
-import { isId } from './net.js?v=17';
+import { kinds, decoOf, readDeco, PRIZE } from './prize.js?v=18';
+import { balls, grade } from './casino.js?v=18';
+import { HEROES, LOOT, PERM } from './data.js?v=18';
+import * as C from './core.js?v=18';
+import { isId } from './net.js?v=18';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -48,7 +48,7 @@ export const body = (S, s) => ({ v: 2, n: S.name, f: s.top, z: s.stars, k: s.per
 export function readCamp(b, now) { // 変な値は安全な値に直す
   if (!b || b.v !== 1 && b.v !== 2 || !okName(b.n)) return null; const K = typeof b.k === 'string' ? b.k.slice(0, 1500).split(',').map(Number) : b.k, hd = LOOT.map((_, i) => b.v === 1 ? n(b.h?.[i], 1e12) : 0); if (b.v === 2 && Array.isArray(b.h)) for (let i = 0; i < Math.min(80, b.h.length); i += 2) if (LOOT[b.h[i]]) hd[b.h[i]] = n(b.h[i + 1], 200); const f = Math.max(1, n(b.f, C.DEEP)), seen = new Set();
   const p = (Array.isArray(b.p) ? b.p : []).slice(0, C.PARTY).filter(x => Array.isArray(x) && HEROES[x[0]] && !seen.has(x[0]) && seen.add(x[0])).map(x => { const h = HEROES[x[0]].id, g = [x[2], x[3]].map(i => unpack(i, f + 3)); return { h, l: Math.max(1, n(x[1], 5000)), w: g[0] && g[0].t !== 5 && C.canWear(h, g[0]) ? g[0] : null, c: g[1]?.t === 5 ? g[1] : null }; });
-  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(K?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: hd, count: b.v === 2 ? n(b.c, 1e15) : C.hoardCount({ hoard: hd }), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), balls: b.o?.[2] === 1 && Number.isInteger(b.o[0]) ? n(b.o[0], 2e12) : null, rank: Number.isInteger(b.o?.[1]) && b.o[1] >= 0 && b.o[1] < 1e7 ? b.o[1] : null, prizes: n(b.w?.[0], PRIZE.length), deco: readDeco(Array.isArray(b.w) ? b.w.slice(1) : 0), t: Math.min(b.t, now) } : null;
+  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(K?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: hd, count: b.v === 2 ? n(b.c, 1e15) : C.hoardCount({ hoard: hd }), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), balls: b.o?.[2] === 1 && Number.isInteger(b.o[0]) ? n(b.o[0], 2e15) : null, rank: Number.isInteger(b.o?.[1]) && b.o[1] >= 0 && b.o[1] < 1e7 ? b.o[1] : null, prizes: n(b.w?.[0], PRIZE.length), deco: readDeco(Array.isArray(b.w) ? b.w.slice(1) : 0), t: Math.min(b.t, now) } : null;
 }
 export const fighters = c => c.party.map(m => ({ ...C.stats(m.h, m.l, { w: m.w, c: m.c }, undefined, C.starPow(c), c.perm) }));
 export const campMight = c => C.might(fighters(c));
