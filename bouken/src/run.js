@@ -1,10 +1,10 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=15';
-import * as C from './core.js?v=15';
-import { createBattle } from './battle.js?v=15';
-import { PER } from './casino.js?v=15';
-import { powers, buffed, burn } from './prize.js?v=15';
-import { EVENTS } from './events.js?v=15';
+import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=16';
+import * as C from './core.js?v=16';
+import { createBattle } from './battle.js?v=16';
+import { PER } from './casino.js?v=16';
+import { powers, buffed, burn } from './prize.js?v=16';
+import { EVENTS, eventPick } from './events.js?v=16';
 export const WAVES = 4, CHOOSE = 15, THINK = 25, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0, gauge: 0, event: null }; let b, B, raidT = 0, age = 0, falls = 0, full = 0, quiet = 0;
@@ -40,14 +40,14 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   // 道中の出来事。選ばなければ、いちばん最後(何も起きない)になる
   run.give = kind => { if (run.mode !== 'dive') return false; if (kind === 'relic') return relic(spot()); const it = C.rollItem(s, s.floor, rand, 0.2 + (B.luck || 0)), r = C.maxRare(s.top) - 1; if (kind === 'best' && it.r < r) { it.r = r; if (!it.n && r >= C.OLD_R) it.n = 1 + (it.a + it.q) % 10; delete it.m; C.withMark(it, rand); } put({ k: 'i', i: it }, spot()); return true; }; // 景品所の包み
   const spot = () => ({ x: 1.5, z: -2.5 });
-  function meet() { const L = EVENTS.filter(e => e.from <= s.top), fresh = L.filter(e => !s.book.e[e.id]); run.event = pick(fresh.length && rand() < 0.35 ? fresh : L); run.phase = 'event'; run.wait = THINK; quiet = 0; on('event', { e: run.event }); }
+  function meet() { const L = EVENTS.filter(e => e.from <= s.top), fresh = L.filter(e => !s.book.e[e.id]); run.event = pick(fresh.length && rand() < 0.35 ? fresh : L); run.phase = 'event'; run.wait = THINK; quiet = 0; if (!s.auto.ev) on('event', { e: run.event }); }
   run.answer = i => {
     if (run.phase !== 'event') return; const e = run.event, o = e.opts[i], first = !s.book.e[e.id]; s.book.e[e.id] = 1; run.event = null; run.phase = 'fight'; run.wait = 0.8;
-    const text = o[2]({ rand, gold: m => put({ k: 'g', v: Math.ceil(C.goldRate(s) * m), c: 6 }, spot()), give: v => put({ k: 'g', v, c: 6 }, spot()), loot: n => { for (let q = 0; q < n; q++) loot(spot(), s.floor + 4, q); }, item: (luck, r) => { const it = C.rollItem(s, s.floor, rand, luck + (B.luck || 0)); if (it.r < r) { it.r = r; C.withMark(it, rand); } put({ k: 'i', i: it }, spot()); }, relic: () => relic(spot()),
+    const auto = s.auto.ev ? o[0] : ''; const text = o[2]({ rand, gold: m => put({ k: 'g', v: Math.ceil(C.goldRate(s) * m), c: 6 }, spot()), give: v => put({ k: 'g', v, c: 6 }, spot()), loot: n => { for (let q = 0; q < n; q++) loot(spot(), s.floor + 4, q); }, item: (luck, r) => { const it = C.rollItem(s, s.floor, rand, luck + (B.luck || 0)); if (it.r < r) { it.r = r; C.withMark(it, rand); } put({ k: 'i', i: it }, spot()); }, relic: () => relic(spot()),
       bless: n => { for (let q = 0; q < n; q++) { const c = pick(C.blessable(s)); s.cards.push(c.id); on('blessed', { c }); } run.refresh(); }, hurt: f => { for (const u of b.units) if (!u.side && u.hp > 0) u.hp = Math.max(1, u.hp * (1 - f)); }, heal: () => b.heal(1), ambush: k => { run.trap = k; }, gauge: () => { run.gauge = 100; }, skip: n => { const old = s.top; s.floor = Math.min(C.DEEP, s.floor + n); const up = s.floor > s.top; s.best = Math.max(s.best, s.floor); s.top = Math.max(s.top, s.floor); on('floor', { up, jump: n, old }); }, pay: f => { const g = Math.floor(s.gold * f); s.gold -= g; return g; },
       reforge: () => { const L = s.party.flatMap(h => [s.on[h]?.w, s.on[h]?.c]).filter(Boolean); if (!L.length) return '「なんだ、手ぶらか」と亡霊は消えた。'; const it = pick(L), cap = C.maxRare(s.top); if (it.r < cap && rand() < (it.r < 4 ? 0.6 : 0.3)) { const was = C.itemName(it); C.raise(it, rand); C.found(s, it); run.refresh(); return `${was}が、${C.itemName(it)}に生まれ変わった！`; } it.l = Math.min(9999, it.l + 3); run.refresh(); return `${C.itemName(it)}がきたえられ、3階ぶん強くなった。`; } });
     if (run.due) { run.due = false; bestow(); }
-    on('told', { e, text, first });
+    on('told', { e, text, first, auto });
   };
   run.ult = () => { if (run.mode !== 'dive' || run.gauge < 100 || s.top < 8 || run.phase !== 'fight') return false; const c = C.ultOf(s.party.filter(h => b.units.some(u => u.id === h && u.hp > 0))), k = C.ULTS.indexOf(c); if (!b.ult(c, 1 + (B.ultp || 0) + (B.skill || 0) + teamMk('omen'))) return false; run.gauge = 0; full = 0; const first = !s.book.u[k]; s.book.u[k]++; if (c.loot) for (let i = 0; i < c.loot; i++) loot(spot(), s.floor, i); on('ultcall', { c, first }); return true; };
   function walk(dt) { // 歩いた分をかぞえ、通りすぎた宝箱やたるを開ける
@@ -74,7 +74,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
   run.step = dt => {
     const out = burn(s, dt); if (out) { if (out === 'atk') run.refresh(); on('burnt', { id: out }); }
     if (run.mode === 'dive' && s.top >= 8 && run.phase === 'fight') { if (b.foes) run.gauge = Math.min(100, run.gauge + dt * 1.5 * (1 + (B.ult || 0))); if (run.gauge >= 100 && b.foes && !b.v) { full += dt; if (full > 14) run.ult(); } }
-    if (run.phase === 'event') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0) run.answer(run.event.opts.length - 1); return; }
+    if (run.phase === 'event') { if (s.auto.ev) { run.answer(eventPick(run.event, s.auto.ev, rand)); return; } run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0) run.answer(run.event.opts.length - 1); return; }
     if (run.phase === 'choose') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0 || s.auto.on) run.choose(run.offer.indexOf(C.autoPick(s, run.offer, rand))); return; }
     if (run.phase === 'wipe') { b.step(dt); if ((run.wait -= dt) <= 0) { s.floor = Math.max(1, C.checkpoint(s.floor) - 5 * Math.min(4, Math.floor(falls++))); s.cards = []; begin(); on('floor', {}); } return; }
     if (run.phase === 'done') { b.step(dt); return; }

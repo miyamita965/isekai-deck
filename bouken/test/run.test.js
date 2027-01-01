@@ -96,8 +96,8 @@ test('敵が来てから打ちかかるまで待たせない', () => {
   }
 });
 test('加護の自動選択: 止まらずに選び続け、優先した加護を選ぶ。入れたままになる', () => {
-  const s = C.fresh(0); s.auto = { on: true, like: ['fury'] }; for (const h in s.lv) s.lv[h] = 60; let stop = 0, n = 0; const run = createRun(s, { rand: seeded(3), on: k => { if (k === 'blessed') n++; } }); for (let i = 0; i < 6000; i++) { run.step(0.05); if (run.phase === 'choose') stop++; if (run.event) run.answer(run.event.opts.length - 1); }
-  assert.equal(stop, 0); assert.ok(n > 3, String(n)); assert.equal(C.autoPick(s, [BLESS[1], BLESS[0], BLESS[2]], Math.random).id, 'fury'); assert.deepEqual(C.clean(JSON.parse(JSON.stringify(s)), 1).auto, s.auto); assert.deepEqual(C.clean({ ...s, auto: { on: 1, like: ['x', 'fury', 'fury'] } }, 1).auto, { on: true, like: ['fury'] });
+  const s = C.fresh(0); s.auto = { on: true, like: ['fury'], ev: '' }; for (const h in s.lv) s.lv[h] = 60; let stop = 0, n = 0; const run = createRun(s, { rand: seeded(3), on: k => { if (k === 'blessed') n++; } }); for (let i = 0; i < 6000; i++) { run.step(0.05); if (run.phase === 'choose') stop++; if (run.event) run.answer(run.event.opts.length - 1); }
+  assert.equal(stop, 0); assert.ok(n > 3, String(n)); assert.equal(C.autoPick(s, [BLESS[1], BLESS[0], BLESS[2]], Math.random).id, 'fury'); assert.deepEqual(C.clean(JSON.parse(JSON.stringify(s)), 1).auto, s.auto); assert.deepEqual(C.clean({ ...s, auto: { on: 1, like: ['x', 'fury', 'fury'] } }, 1).auto, { on: true, like: ['fury'], ev: '' });
 });
 const pool = [...Array(60).keys()], rich = lv => { const s = C.fresh(0); s.kills = 1e14; s.casino.lv = [lv, lv, lv, lv]; s.casino.best = [lv, lv, lv, lv]; return s; }, hold = r => r[0] === r[1] || r[0] === r[2] ? r.map(x => x === r[0]) : r[1] === r[2] ? [0, 1, 1] : [0, 0, 0];
 test('カジノ: 100体で1玉。玉は賭けた分より減らず、格の範囲でしか賭けられない', () => {

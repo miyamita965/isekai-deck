@@ -62,3 +62,17 @@ export const EVENTS = [
   { id: 'moonwell', name: '月をうつす井戸', pic: 's_lander_A', from: 260, ask: '井戸の底に、知らない空が見える。', opts: [
     ['飛びこむ', '戻れる？', c => (c.skip(10), '気がつくと、10階も先にいた！')], ['星をすくう', 'そっと', c => c.rand() < .6 && c.relic() ? '手の中に、遺物が残った！' : (c.item(.2, 4), '星が、装備に変わった！')], pass] },
 ];
+
+// --- 自動選択。選択肢ごとに何が起きるかを先に何度か試し、方針に合う物を選ぶ
+export const EVAUTO = [['', '自分で選ぶ'], ['best', 'おまかせ'], ['safe', '安全に'], ['rare', '装備と遺物'], ['deep', '先へ進む']];
+const TRY = 200, memo = new Map(), W = { // 1回ぶんの値打ち。ambush は待ちぶせ、pay は払う金貨
+  best: { gold: .6, loot: .35, item: 1, relic: 12, bless: 3, hurt: -4, heal: 1.5, ambush: -1, rich: 4, gauge: 2, skip: 1.2, pay: -12, forge: 5 }, rare: { gold: .1, loot: .1, item: 2, relic: 30, bless: 1, hurt: -2, heal: .5, ambush: -.5, rich: 1, gauge: .5, skip: .3, pay: -3, forge: 8 }, deep: { gold: .2, loot: .1, item: .6, relic: 5, bless: 3, hurt: -4, heal: 1.5, ambush: -3, rich: 0, gauge: 2, skip: 20, pay: -4, forge: 3 } };
+export function foresee(e, i) { // 1回あたりの平均。いつも同じ結果になる
+  const key = e.id + i; if (memo.has(key)) return memo.get(key); let x = 7 + i; const o = { gold: 0, loot: 0, item: 0, relic: 0, bless: 0, hurt: 0, heal: 0, ambush: 0, rich: 0, gauge: 0, skip: 0, pay: 0, forge: 0 }, add = (k, v = 1) => { o[k] += v / TRY; }, rand = () => (x = x * 16807 % 2147483647) / 2147483647;
+  const c = { rand, gold: m => add('gold', m), give: v => add('pay', -v), loot: n => add('loot', n), item: (l, r) => add('item', 2 + l * 20 + r * 1.5), relic: () => { add('relic'); return true; }, bless: n => add('bless', n), hurt: f => add('hurt', f), heal: () => add('heal'), ambush: k => add(k === 'golden' ? 'rich' : 'ambush'), gauge: () => add('gauge'), skip: n => add('skip', n), pay: f => { add('pay', f); return f; }, reforge: () => { add('forge'); return ''; } };
+  for (let q = 0; q < TRY; q++) e.opts[i][2](c); memo.set(key, o); return o;
+}
+export function eventPick(e, mode, rand) { // 安全に: 戦い・けが・支払い・階飛ばしが起こりうる物は、ほかがあれば選ばない
+  let L = e.opts.map((_, i) => i); const w = W[mode] || W.best; if (mode === 'safe') { const risk = i => { const o = foresee(e, i); return o.ambush + o.rich + o.hurt + o.skip + Math.abs(o.pay); }, calm = L.filter(i => risk(i) === 0), low = Math.min(...L.map(risk)); L = calm.length ? calm : L.filter(i => risk(i) === low); }
+  const v = L.map(i => { const o = foresee(e, i); return Object.keys(o).reduce((n, k) => n + o[k] * w[k], 0); }), top = Math.max(...v), same = L.filter((_, q) => v[q] >= top - Math.max(.1, Math.abs(top) * .08) || String(e.opts[L[q]][2]) === String(e.opts[L[v.indexOf(top)]][2])); return same[Math.floor(rand() * same.length)]; // ほとんど同じなら、どれか
+}

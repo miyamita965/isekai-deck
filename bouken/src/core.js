@@ -1,12 +1,12 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { EVENTS } from './events.js?v=15';
-import { freshCasino, cleanCasino } from './casino.js?v=15';
-import { freshPrize, cleanPrize, powers, buffed } from './prize.js?v=15';
-import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=15';
+import { EVENTS, EVAUTO } from './events.js?v=16';
+import { freshCasino, cleanCasino } from './casino.js?v=16';
+import { freshPrize, cleanPrize, powers, buffed } from './prize.js?v=16';
+import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=16';
 export const PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 const BYID = Object.fromEntries(HEROES.map(h => [h.id, h])); export const heroOf = id => BYID[id];
 export const OLD_T = 6, OLD_R = 10; // 前の版からある「伝承の品」(一族なし)は、6種類 × 10段
-export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: Array(OLD_T * OLD_R).fill(0), g: GEAR.map(() => FAMILY.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0), x: FOES.map(() => 0), b: Array(PLACE_N).fill(0), l: LOOT.map(() => 0) }, drops: [], junk: 0, last: now, auto: { on: false, like: [] }, casino: freshCasino(), prize: freshPrize() });
+export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: Array(OLD_T * OLD_R).fill(0), g: GEAR.map(() => FAMILY.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0), x: FOES.map(() => 0), b: Array(PLACE_N).fill(0), l: LOOT.map(() => 0) }, drops: [], junk: 0, last: now, auto: { on: false, like: [], ev: '' }, casino: freshCasino(), prize: freshPrize() });
 
 // --- 装備。{i:番号, t:種類, n:一族(なければ伝承の品), r:希少さ, l:階, a:特徴, q:出来ばえ, k:鍵}
 export const power = i => i ? 1.09 ** i.l * RARE[i.r][3] * (1 + i.q / 100) : 1;
@@ -148,7 +148,7 @@ export function clean(o, now) {
   if (!o || typeof o !== 'object' || o.v !== 2) return null; const n = (v, lo, hi, d = lo) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, z = (...a) => Math.floor(n(...a)), s = fresh(now);
   s.gold = n(o.gold, 0, BIG); s.perm = PERM.map((p, i) => z(o.perm?.[i], 0, p.max || 700)); s.top = z(o.top, 1, DEEP); s.best = z(o.best, 1, s.top); s.floor = z(o.floor, 1, s.best); s.stars = z(o.stars, 0, 1e5); s.kills = z(o.kills, 0, 1e12); s.walk = n(o.walk, 0, 1e12); s.uid = z(o.uid, 1, 1e12); s.last = n(o.last, 0, now, now); s.junk = z(o.junk, 0, RARE.length - 1);
   s.relic = RELIC.map((_, i) => z(o.relic?.[i], 0, RELIC_MAX)); const bk = o.book || {}; s.book.g = s.book.g.map((a, t) => a.map((_, n) => n ? z(bk.g?.[t]?.[n], 0, 2 ** RARE.length - 1) : 0)); s.book.x = s.book.x.map((_, i) => z(bk.x?.[i], 0, 2 ** TRAITS - 1)); s.book.l = LOOT.map((_, i) => o.hoard?.[i] > 0 || bk.l?.[i] ? 1 : 0); for (const k of ['w', 'u', 'f', 'b']) s.book[k] = s.book[k].map((_, i) => z(bk[k]?.[i], 0, 1e12)); for (const k in (bk.e && typeof bk.e === 'object' ? bk.e : {})) if (/^[a-z]{2,12}$/.test(k) && Object.keys(s.book.e).length < 300) s.book.e[k] = 1;
-  s.auto = { on: !!o.auto?.on, like: [...new Set(Array.isArray(o.auto?.like) ? o.auto.like : [])].filter(c => Object.hasOwn(BL, c)) }; s.casino = cleanCasino(o.casino, s.kills); s.prize = cleanPrize(o.prize);
+  s.auto = { on: !!o.auto?.on, ev: EVAUTO.some(x => x[0] === o.auto?.ev) ? o.auto.ev : '', like: [...new Set(Array.isArray(o.auto?.like) ? o.auto.like : [])].filter(c => Object.hasOwn(BL, c)) }; s.casino = cleanCasino(o.casino, s.kills); s.prize = cleanPrize(o.prize);
   for (const h in s.lv) s.lv[h] = z(o.lv?.[h], 1, 5000); s.hoard = LOOT.map((_, i) => z(o.hoard?.[i], 0, 1e15)); s.cards = (Array.isArray(o.cards) ? o.cards : []).filter(c => Object.hasOwn(BL, c)).slice(0, 3000);
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
