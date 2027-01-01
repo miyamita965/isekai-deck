@@ -1,15 +1,15 @@
-import { HEROES, GEAR, FAMILY, SET, RARE, LOOT, PLACES, BLESS, PERM, PERM_TAB, KIND, TRAIT, TRIBE, RELIC, RELIC_MAX, ULT, FOES, EVOLVE, UNLOCK, placeAt } from './data.js?v=12';
-import { EVENTS } from './events.js?v=12';
-import * as C from './core.js?v=12';
-import * as S from './social.js?v=12';
-import * as N from './net.js?v=12';
-import * as Store from './store.js?v=12';
-import * as Y from './sync.js?v=12';
-import { balls } from './casino.js?v=12';
-import { createParlor } from './parlor.js?v=12';
-import { createRun, WAVES, CHOOSE, THINK } from './run.js?v=12';
-import { createView } from './view.js?v=12';
-import { loadAssets, packOf } from './assets.js?v=12';
+import { HEROES, GEAR, FAMILY, SET, RARE, LOOT, PLACES, BLESS, PERM, PERM_TAB, KIND, TRAIT, TRIBE, RELIC, RELIC_MAX, ULT, FOES, EVOLVE, UNLOCK, placeAt } from './data.js?v=13';
+import { EVENTS } from './events.js?v=13';
+import * as C from './core.js?v=13';
+import * as S from './social.js?v=13';
+import * as N from './net.js?v=13';
+import * as Store from './store.js?v=13';
+import * as Y from './sync.js?v=13';
+import { balls } from './casino.js?v=13';
+import { createParlor } from './parlor.js?v=13';
+import { createRun, WAVES, CHOOSE, THINK } from './run.js?v=13';
+import { createView } from './view.js?v=13';
+import { loadAssets, packOf } from './assets.js?v=13';
 const $ = id => document.getElementById(id), rand = Math.random, fmt = C.fmt, now = () => Date.now(), ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 保存できない端末でも遊べる */ } } };
 const loaded = Store.load(now()); let { s, S: SO } = loaded || { s: C.fresh(now()), S: S.freshSocial() }, tab = 'team', view, run, visit = null, dirty = true, net = null, posted = '', postAt = 0, link = loaded?.link || null, sync = null, idle = false, pushAt = 0; // idle: 別の端末が動いている、または記録を確かめている間は止まる
 const camps = new Map(), first = !loaded || loaded.old; let mute = ls.get('bouken.mute') === '1';
@@ -118,7 +118,7 @@ const P = {
 const story = e => { const n = `<b>${S.nameOf(e.name)}</b>`, i = e.i && S.unpack(e.i); return { cheer: `${n}がほめてくれた（金貨+${fmt(e.x)}）`, hire: `${n}があなたの仲間を助っ人に雇った（金貨+${fmt(e.x)}）`, guard: `${n}の挑戦を退けた（金貨+${fmt(e.x)}）`, beaten: `${n}との腕試しに敗れた`, hello: `${n}「${S.HELLO[e.x]}」`, gift: `${n}から贈り物 ${i ? line(i) : ''}`, offer: `${n}から交換の申し込み ${i ? line(i) : ''}`, swap: `${n}と交換して手に入れた ${i ? line(i) : ''}`, refused: `${n}との交換は見送り。品は戻った` }[e.k] || ''; };
 let down = false, late = false; addEventListener('pointerdown', () => { down = true; }, true); for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { setTimeout(() => { down = false; if (late) redraw(); }, 60); }, true);
 const put = (e, html) => { if (e.was !== html) { e.was = html; e.innerHTML = html; } }; // 変わったときだけ書きかえる
-const parlor = createParlor({ get: () => s, pics, sound: { beep, chord }, rand, toast, fmt, redraw: () => redraw(), people: () => ({ on: SO.on, me: S.nameOf(SO.name), list: [...camps].filter(([i]) => !SO.hide.includes(i)).map(([, c]) => ({ name: S.nameOf(c.name), n: c.balls })) }) });
+const parlor = createParlor({ get: () => s, pics, sound: { beep, chord }, rand, toast, fmt, redraw: () => redraw(), people: () => ({ on: SO.on, me: S.nameOf(SO.name), list: [...camps].filter(([i]) => !SO.hide.includes(i)).map(([, c]) => ({ name: S.nameOf(c.name), n: c.balls, g: c.rank })) }) });
 function redraw(force) { if (!view) return; if (down && force !== true) { late = true; return; } late = false; const p = $('panel'), y = p.scrollTop, a = document.activeElement?.closest?.('#panel select'); if (a) return; put(p, visit ? campPanel() : P[tab]()); p.scrollTop = y; put($('tabs'), TABS.map(([k, n]) => { const d = k === 'gear' ? s.bag.some(better) : k === 'people' ? SO.offers.length || (SO.pts && SO.claimed < S.GOALS.length && S.raidTotal(SO, [...camps.values()]) >= S.GOALS[SO.claimed]) : 0; return `<button class="${tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${n}${d ? '<i></i>' : ''}</button>`; }).join('')); }
 function hud() {
   const c = visit?.camp || s; $('fl').textContent = visit ? S.nameOf(c.name) : run.mode === 'raid' ? `大骸骨王 ${Math.ceil(run.left)}秒` : run.mode === 'duel' ? `腕試し ${Math.ceil(run.left)}秒` : `${s.floor}階 ${placeOf(s.floor).name}`;

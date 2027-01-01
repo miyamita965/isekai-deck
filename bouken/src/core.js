@@ -1,7 +1,7 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { EVENTS } from './events.js?v=12';
-import { freshCasino, cleanCasino } from './casino.js?v=12';
-import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=12';
+import { EVENTS } from './events.js?v=13';
+import { freshCasino, cleanCasino } from './casino.js?v=13';
+import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=13';
 export const PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 const BYID = Object.fromEntries(HEROES.map(h => [h.id, h])); export const heroOf = id => BYID[id];
 export const OLD_T = 6, OLD_R = 10; // 前の版からある「伝承の品」(一族なし)は、6種類 × 10段

@@ -1,10 +1,10 @@
 // 迷宮と宝物庫の3D表示。戦いの状態(battle)を読み取って描くだけ。
 import * as THREE from '../vendor/three.module.js';
 import { clone } from '../vendor/SkeletonUtils.js';
-import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=12';
-import { gearKey } from './core.js?v=12';
-import { createGear } from './gear3d.js?v=12';
-import { createVfx, glowTex } from './vfx.js?v=12';
+import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=13';
+import { gearKey } from './core.js?v=13';
+import { createGear } from './gear3d.js?v=13';
+import { createVfx, glowTex } from './vfx.js?v=13';
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 const hi = r => Math.min(10, r < 5 ? r : 4 + (r - 4) * .4); // 希少さ20段ぶんの光を、画面が白く飛ばない強さに収める
 

@@ -1,9 +1,9 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=12';
-import * as C from './core.js?v=12';
-import { createBattle } from './battle.js?v=12';
-import { PER } from './casino.js?v=12';
-import { EVENTS } from './events.js?v=12';
+import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=13';
+import * as C from './core.js?v=13';
+import { createBattle } from './battle.js?v=13';
+import { PER } from './casino.js?v=13';
+import { EVENTS } from './events.js?v=13';
 export const WAVES = 4, CHOOSE = 15, THINK = 25, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0, gauge: 0, event: null }; let b, B, raidT = 0, age = 0, falls = 0, full = 0, quiet = 0;
