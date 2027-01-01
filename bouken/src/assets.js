@@ -4,8 +4,8 @@ import * as THREE from '../vendor/three.module.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { MeshoptDecoder } from '../vendor/meshopt_decoder.module.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { PACK, CHARA } from './packs.js?v=16';
-import { LOOT, HEROES, FOES } from './data.js?v=16';
+import { PACK, CHARA } from './packs.js?v=17';
+import { LOOT, HEROES, FOES } from './data.js?v=17';
 const PACK_OF = new Map(Object.entries(PACK).flatMap(([p, v]) => v.split(' ').map(n => [n, p]))), NEWCHAR = new Set(CHARA);
 const HIP = 0.4; // ふつうの人物の腰の高さ
 const OLDTINT = new Set(['rogue_plum', ...[...HEROES, ...FOES].flatMap(h => Object.values(h.look?.tint || {}))]);
