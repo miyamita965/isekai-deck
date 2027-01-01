@@ -1,7 +1,7 @@
 // カジノの画面。決まりごとは casino.js。動く絵は tick() が直接書きかえ、html() は動きのない骨組みだけを返す
-import { FOES } from './data.js?v=14';
-import { kinds } from './prize.js?v=14';
-import * as K from './casino.js?v=14';
+import { FOES } from './data.js?v=15';
+import { kinds } from './prize.js?v=15';
+import * as K from './casino.js?v=15';
 const $ = id => document.getElementById(id), num = n => Math.floor(n).toLocaleString('ja-JP'), sign = n => (n > 0 ? '+' : '') + num(n), H = 62, LONG = 22, TEN = 10;
 const GAMES = [['slot', 'スロット'], ['bj', 'ブラックジャック'], ['race', 'かけっこ'], ['fx', 'FX'], ['rank', '番付']], COLOR = ['#f4f1ea', '#3a3340', '#e2553d', '#4d8fe0', '#f0b93a', '#57b364', '#b06ad8', '#e58bb5', '#3fb8b0', '#a5713c', '#8b90a3', '#c8d64a'], CHIP = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
 export function createParlor({ get, pics, sound, rand, toast, fmt, people, redraw, shop }) {

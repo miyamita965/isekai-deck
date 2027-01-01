@@ -1,6 +1,6 @@
 // 景品所の画面。決まりごとは prize.js
-import * as Z from './prize.js?v=14';
-import { balls } from './casino.js?v=14';
+import * as Z from './prize.js?v=15';
+import { balls } from './casino.js?v=15';
 const $ = id => document.getElementById(id), pct = v => `+${(v * 100) >= 1000 ? Math.round(v * 100).toLocaleString('ja-JP') : Math.round(v * 1000) / 10}%`, MULT = new Set(['atk', 'hp', 'gold', 'loot', 'away']);
 const clock = t => t >= 3600 ? `${Math.floor(t / 3600)}時間${Math.floor(t % 3600 / 60)}分` : `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 export function createShop({ get, pics, sound, rand, toast, fmt, give, changed }) {

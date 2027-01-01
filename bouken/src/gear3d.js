@@ -2,8 +2,8 @@
 // 一族のない「伝承の品」(前の版からある60種)は、下の make が前と同じ姿で作る。
 import * as THREE from '../vendor/three.module.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
-import { GEAR, RARE, FAMILY } from './data.js?v=14';
-import { lookOf } from './core.js?v=14';
+import { GEAR, RARE, FAMILY } from './data.js?v=15';
+import { lookOf } from './core.js?v=15';
 // [暗い色, 明るい色, 染める強さ, 光る強さ]
 const DYE = [[0x2e1f16, 0xa88468, .62, 0], [0, 0, 0, 0], [0x0e2a4a, 0xa8e2ff, .7, .05], [0x2a1046, 0xe3adff, .75, .08], [0x5a2400, 0xffe58a, .8, .1], [0x2a0008, 0xff6038, .9, .14], [0x04261f, 0x6ff0c4, .87, .1], [0x07062e, 0x8fa4ff, .92, .14], [0xa07a2c, 0xffffff, .85, .1], [0x2a1050, 0xffffff, .95, .12]];
 const SIZE = [.95, 1, 1, 1.02, 1.05, 1.12, 1.15, 1.2, 1.24, 1.3], SMALL = { 'dagger:2': .62, 'dagger:4': .68, 'dagger:5': .7, 'dagger:8': .72, 'staff:7': 1.35, 'staff:1': .85 };

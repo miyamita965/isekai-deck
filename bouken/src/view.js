@@ -1,11 +1,11 @@
 // 迷宮と宝物庫の3D表示。戦いの状態(battle)を読み取って描くだけ。
 import * as THREE from '../vendor/three.module.js';
 import { clone } from '../vendor/SkeletonUtils.js';
-import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=14';
-import { PRIZE, GRADE } from './prize.js?v=14';
-import { gearKey } from './core.js?v=14';
-import { createGear } from './gear3d.js?v=14';
-import { createVfx, glowTex } from './vfx.js?v=14';
+import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=15';
+import { PRIZE, GRADE } from './prize.js?v=15';
+import { gearKey } from './core.js?v=15';
+import { createGear } from './gear3d.js?v=15';
+import { createVfx, glowTex } from './vfx.js?v=15';
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 const hi = r => Math.min(10, r < 5 ? r : 4 + (r - 4) * .4); // 希少さ20段ぶんの光を、画面が白く飛ばない強さに収める
 
@@ -119,7 +119,7 @@ export function createView(canvas, A, fxBox) {
   };
   const nums = []; let last = 0, punch = 0;
   function num(t, d, crit, foe, skill) { if (nums.length > (skill ? 26 : 14) && !crit) return; const e = document.createElement('i'); e.className = (foe ? 'dmg' : 'dmg ow') + (crit ? ' crit' : '') + (skill ? ' big' : ''); e.textContent = view.fmt(Math.max(1, d)); const [x, y] = screen(t.x + (Math.random() - 0.5) * 0.7, 2.2 * (t.size || 1), t.z); e.style.left = x + 'px'; e.style.top = y + 'px'; fxBox.append(e); nums.push(e); setTimeout(() => { e.remove(); nums.splice(nums.indexOf(e), 1); }, 700); }
-  let W = 1, H = 1, off = 0, dist = 24, zoom = 1; function resize(bottom) { const r = canvas.getBoundingClientRect(); W = r.width; H = r.height; R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.setSize(W, H, false); const free = H - bottom; off = bottom; cam.aspect = W / H; const a = W / free; dist = Math.max(20.5, (a < 1 ? 10.6 : 13.2) / (2 * Math.tan(14 * Math.PI / 180) * Math.min(a, 1.5)) * 1.0); cam.fov = 2 * Math.atan(Math.tan(14 * Math.PI / 180) * H / free) * 180 / Math.PI; cam.setViewOffset(W, H, 0, bottom / 2, W, H); cam.updateProjectionMatrix(); }
+  let W = 1, H = 1, off = 0, dist = 24, zoom = 1, res = 1; const setRes = v => { if (v === res) return; res = v; resize(off); }, setShadow = v => { sun.castShadow = v; }; function resize(bottom) { const r = canvas.getBoundingClientRect(); W = r.width; H = r.height; R.setPixelRatio(Math.min(devicePixelRatio, 2) * res); R.setSize(W, H, false); const free = H - bottom; off = bottom; cam.aspect = W / H; const a = W / free; dist = Math.max(20.5, (a < 1 ? 10.6 : 13.2) / (2 * Math.tan(14 * Math.PI / 180) * Math.min(a, 1.5)) * 1.0); cam.fov = 2 * Math.atan(Math.tan(14 * Math.PI / 180) * H / free) * 180 / Math.PI; cam.setViewOffset(W, H, 0, bottom / 2, W, H); cam.updateProjectionMatrix(); }
   function screen(x, y, z) { V.set(x, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H]; }
   function render(battle, dt, opt = {}) {
     let gone = 0; punch = Math.max(0, punch - dt * 0.55); last += dt; const sc = battle.scroll || 0; if (battle === seenB && sc > seenS) { const d = sc - seenS; flow(d); gone = d; for (const f of fx) if (!f.keep) f.dx = (f.dx || 0) - d; for (const p of SP) p.x -= d; } seenB = battle; seenS = sc; drawFinds(battle.finds || []); for (const g of DECO.values()) g.children[0].rotation.y = 0.2 + Math.sin(last * 0.7 + g.userData.q) * 0.35; drawTray(opt.drops || [], dt, !opt.hide); const mix = Math.min(1, dt * 1.2); fires.forEach(l => l.color.lerp(lit, mix)); scene.background.lerp(sky, mix); scene.fog.color.lerp(sky, mix); hemi.color.lerp(air, mix); starM.opacity += ((PLACES[place]?.stars ? 0.9 : 0) - starM.opacity) * mix; gear.time.value = last; const seen = new Set();
@@ -167,5 +167,5 @@ export function createView(canvas, A, fxBox) {
   }
   let seenB = null, seenS = 0;
   const lineup = list => list.map((u, i) => { const P = makePerson({ ...u, side: 0, size: 1 }); P.g.position.set((i % 6 - 2.5) * 1.75, 0, -3.6 + Math.floor(i / 6) * 3.1); P.hp.visible = false; P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.3); return P; }); // 見た目の確認用
-  const view = { vfx, info: () => R.info.render, lineup, render, resize, setHoard, setPlace, setDecor, show, photo, A, prop, fit, scene, touch, take, screen, fmt: n => Math.round(n) }; return view;
+  const view = { vfx, info: () => R.info.render, lineup, render, resize, setHoard, setPlace, setDecor, setRes, setShadow, show, photo, A, prop, fit, scene, touch, take, screen, fmt: n => Math.round(n) }; return view;
 }
