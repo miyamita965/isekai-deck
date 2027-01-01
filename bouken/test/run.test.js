@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../src/core.js';
 import { createRun } from '../src/run.js';
-import { HEROES, RELIC, ULT, BLESS } from '../src/data.js';
+import { existsSync } from 'node:fs';
+import { HEROES, FOES, GEAR, FAMILY, AFFIX, RARE, LOOT, PERM, PLACES, KIND, TRIBE, RELIC, ULT, BLESS } from '../src/data.js';
+import { PACK, CHARA } from '../src/packs.js';
 import { EVENTS } from '../src/events.js';
 const seeded = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
 export function play(min, seed, busy, s = C.fresh(0)) {
@@ -19,7 +21,7 @@ test('10分で十分に進み、宝が山になる', () => {
     assert.ok(s.best >= 6 && s.best < 120); assert.ok(C.hoardCount(s) > 150); assert.ok(ev.item >= 12); }
 });
 test('1時間続けても止まらず、奉納でまた伸びる', () => {
-  const a = play(60, 9, true); console.log('1時間 ' + a.log.join(' / ') + ` → ${a.s.best}階 宝${C.hoardCount(a.s)} 全滅${a.ev.wipe} 星${C.riteStars(a.s)}`); const top = a.s.best; assert.ok(C.rite(a.s) > 0); assert.equal(C.hoardCount(a.s), 0);
+  const a = play(60, 9, true); console.log('1時間 ' + a.log.join(' / ') + ` → ${a.s.best}階 宝${C.hoardCount(a.s)} 全滅${a.ev.wipe} 星${C.riteStars(a.s)}`); const top = a.s.best, pc = C.bookCount(a.s) / C.BOOK_ALL; console.log(`1時間の図鑑 ${C.bookCount(a.s)} / ${C.BOOK_ALL} (${(pc * 100).toFixed(1)}%)`); assert.ok(pc < 0.15 && top < 560, '集めきるのが早すぎる'); assert.ok(C.rite(a.s) > 0); assert.equal(C.hoardCount(a.s), 0);
   const b = play(20, 3, true, a.s); console.log('奉納後20分 ' + b.log.join(' / ')); assert.ok(b.s.best > 5 && top > 15);
 });
 test('まっすぐ歩き続け、道ばたの宝箱も開く', () => {
@@ -34,18 +36,18 @@ test('数字が大きくなり続け、奉納のたびに伸び、いちばん�
 });
 test('拾うまで手に入らず、放っておいてもなくならない', () => {
   const s = C.fresh(0), r = seeded(6); let items = 0; const run = createRun(s, { rand: r, on: (k, e) => { if (k === 'drop') { if (e.d.k === 'i') items++; } } });
-  for (let i = 0; i < 12000; i++) run.step(0.05); assert.equal(s.gold, 0); assert.equal(C.hoardCount(s), 0); assert.equal(s.bag.length, 0); assert.ok(items > 5 && s.drops.length > 10 && s.drops.length < 110, String(s.drops.length));
-  const v = s.drops.filter(d => d.k === 'g').reduce((a, d) => a + d.v, 0), t = s.drops.filter(d => d.k === 't').reduce((a, d) => a + d.n, 0), c = C.clean(JSON.parse(JSON.stringify(s)), 1); assert.equal(c.drops.length, s.drops.length); assert.ok(C.clean({ ...s, drops: [1, null, { k: 't', i: 99 }, { k: 'g', v: 'x' }, { k: 'i', i: {} }] }, 1));
+  for (let i = 0; i < 12000; i++) run.step(0.05); assert.equal(s.gold, 0); assert.equal(C.hoardCount(s), 0); assert.equal(s.bag.length, 0); assert.ok(items > 5 && s.drops.length > 10 && s.drops.length < 140, String(s.drops.length));
+  const v = s.drops.filter(d => d.k === 'g').reduce((a, d) => a + d.v, 0), t = s.drops.filter(d => d.k === 't').reduce((a, d) => a + d.n + Object.values(d.x || {}).reduce((p, q) => p + q, 0), 0), c = C.clean(JSON.parse(JSON.stringify(s)), 1); assert.equal(c.drops.length, s.drops.length); assert.ok(C.clean({ ...s, drops: [1, null, { k: 't', i: 9999 }, { k: 'g', v: 'x' }, { k: 'i', i: {} }] }, 1));
   for (const d of [...s.drops]) { C.collect(s, d); C.collect(s, d); } assert.ok(Math.abs(s.gold - v) < 1); assert.equal(C.hoardCount(s), t); assert.equal(s.drops.length, 0); assert.ok(v > 100 && t > 100);
 });
 test('全員の必殺技が使え、強さが偏りすぎない', () => {
   const out = []; for (const h of HEROES) { const s = C.fresh(0), r = seeded(11); s.top = 90; s.best = s.floor = 18; s.party = [h.id, ...['bard', 'leaf', 'mira'].filter(x => x !== h.id).slice(0, 2)]; for (const k in s.lv) s.lv[k] = 40; let cast = 0; const run = createRun(s, { rand: r, on: (k, e) => { if (k === 'skill' && e.u.id === h.id) cast++; } });
     for (let i = 0; i < 4800; i++) { run.step(0.05); if (i % 10 === 0) for (const p of s.party) run.cast(p); } const k = s.kills; assert.ok(cast > 3, h.id + cast); assert.ok(run.battle.units.length < 25 && run.battle.units.every(u => Number.isFinite(u.x + u.z + u.hp))); out.push([h.name, s.best, k, cast]); }
-  console.log('4分の成績(階/撃破/必殺) ' + out.map(o => o.join(' ')).join(' | ')); const f = out.map(o => o[1]); assert.ok(Math.max(...f) - Math.min(...f) < 14);
+  console.log('4分の成績(階/撃破/必殺) ' + [...out].sort((a, b) => b[1] - a[1]).map(o => o.join(' ')).join(' | ')); const f = out.map(o => o[1]); assert.ok(Math.max(...f) - Math.min(...f) < 14);
 });
-test('希少さ10段階と銘: 深いほど上の段が出て、前の版の伝説にも銘が付く', () => {
-  const r = seeded(3), s = C.fresh(0), hit = f => { const n = Array(10).fill(0); for (let i = 0; i < 6000; i++) { const it = C.rollItem(s, f, r); n[it.r]++; assert.equal(!!it.m, it.r > 3); assert.deepEqual(C.cleanItem(it), it); assert.ok(C.itemName(it) && !/undefined|NaN/.test(C.itemName(it) + (C.markOf(it) ? C.markTxt(it) : ''))); } return n; };
-  const a = hit(5), b = hit(60), c = hit(300); console.log('出た数 5階', a.join(), '/ 60階', b.join(), '/ 300階', c.join()); assert.equal(a.slice(5).reduce((x, y) => x + y), 0); assert.ok(b[5] && !b[8] && c[7]);
+test('希少さ20段階と銘: 深いほど上の段が出て、前の版の伝説にも銘が付く', () => {
+  const r = seeded(3), s = C.fresh(0), hit = f => { const n = Array(RARE.length).fill(0); for (let i = 0; i < 6000; i++) { const it = C.rollItem(s, f, r); n[it.r]++; assert.equal(!!it.m, it.r > 3); assert.deepEqual(C.cleanItem(it), it); assert.ok(C.itemName(it) && !/undefined|NaN/.test(C.itemName(it) + (C.markOf(it) ? C.markTxt(it) : ''))); } return n; };
+  const a = hit(5), b = hit(60), c = hit(300); console.log('出た数 5階', a.join(), '/ 60階', b.join(), '/ 300階', c.join()); assert.equal(a.slice(5).reduce((x, y) => x + y), 0); assert.ok(b[5] && !b[8] && c[7]); const d = hit(1300); assert.ok(d[18] && d.slice(0, 8).every(v => !v));
   const old = C.cleanItem({ i: 1, t: 1, r: 4, l: 30, a: 2, q: 7 }); assert.ok(old.m && C.markOf(old)); assert.equal(C.cleanItem({ i: 1, t: 1, r: 4, l: 30, a: 2, q: 7 }).m, old.m);
 });
 test('前の版の保存を引き継ぐ', () => { const o = JSON.parse(JSON.stringify(C.fresh(0))); delete o.relic; delete o.book; o.top = o.best = 50; o.gold = 99; o.bag = [{ i: 3, t: 0, r: 4, l: 20, a: 1, q: 3 }]; const c = C.clean(o, 1); assert.equal(c.gold, 99); assert.equal(c.bag[0].r, 4); assert.equal(C.bookCount(c), 1); assert.equal(c.relic.length, RELIC.length); });
@@ -58,9 +60,28 @@ test('奥義は顔ぶれで変わり、全部使える', () => {
   assert.deepEqual(seen, ULT.map(u => u.id));
 });
 test('12分遊ぶと、遺物・強敵・出来事・図鑑が少しずつ開く', () => {
-  const { s } = play(12, 31, true); const n = C.bookCount(s); console.log(`12分: 図鑑${n} 遺物${s.relic.filter(Boolean).length}種${s.relic.reduce((a, b) => a + b)}段 出来事${Object.keys(s.book.e).length} 黄金${s.book.f[8]} いちばん上の希少さ${s.book.w.reduce((m, v, k) => v ? Math.max(m, k % 10) : m, 0)}`); assert.ok(s.relic.some(Boolean) && Object.keys(s.book.e).length > 1); assert.ok(n > 15 && n < 60);
+  const { s } = play(12, 31, true); const n = C.bookCount(s); console.log(`12分: 図鑑${n} 遺物${s.relic.filter(Boolean).length}種${s.relic.reduce((a, b) => a + b)}段 出来事${Object.keys(s.book.e).length} 黄金${s.book.f[8]} いちばん上の希少さ${s.best}`); assert.ok(s.relic.some(Boolean) && Object.keys(s.book.e).length > 1); assert.ok(n > 15 && n < C.BOOK_ALL / 20);
 });
 test('加護: 重ねた合計の表示が実際の効き目と同じ。上限に届いた物は出ない。開き直しても減らない', () => {
-  for (const b of BLESS) for (const n of [1, 2, 3, 9]) { const k = Object.keys(b.fx)[0], per = b.fx[k], s = C.fresh(0); s.cards = Array(n).fill(b.id); const real = k === 'leech' ? C.team(s, C.sumBless(s.cards))[0].leech : k === 'crit' ? Math.min(0.96, C.sumBless(s.cards).crit) : C.sumBless(s.cards)[k], shown = parseFloat(b.sum(n)); assert.ok(Math.abs(shown / (k === 'loot' ? 1 : 100) - real * (k === 'boom' ? 0.25 : 1)) < 0.006, `${b.name} ×${n}: ${shown} / ${real}`); assert.equal(C.blessN(s, b.id), n); assert.ok(per > 0); }
-  const s = C.fresh(0); s.cards = ['heart', 'heart', 'heart', ...Array(120).fill('fury')]; assert.ok(!C.blessable(s).some(b => b.id === 'heart') && C.blessable(s).length === BLESS.length - 1); assert.equal(C.clean(JSON.parse(JSON.stringify(s)), 1).cards.length, 123);
+  for (const b of BLESS) for (const n of [1, 2, 3, 9]) { const unit = { king: 'gold', reaper: 'critp' }[b.id], k = unit || Object.keys(b.fx)[0], per = b.fx[k], s = C.fresh(0); s.cards = Array(n).fill(b.id); const real = k === 'leech' ? C.team(s, C.sumBless(s.cards))[0].leech : k === 'crit' ? Math.min(0.96, C.sumBless(s.cards).crit) : C.sumBless(s.cards)[k], shown = parseFloat(b.sum(n)); assert.ok(Math.abs(shown / (k === 'loot' ? 1 : 100) - real * (k === 'boom' ? 0.25 : 1)) < 0.006, `${b.name} ×${n}: ${shown} / ${real}`); assert.equal(C.blessN(s, b.id), n); assert.ok(per > 0); }
+  const s = C.fresh(0); s.top = 999; s.cards = ['heart', 'heart', 'heart', ...Array(120).fill('fury')]; assert.ok(!C.blessable(s).some(b => b.id === 'heart') && C.blessable(s).length === BLESS.length - 1); assert.equal(C.clean(JSON.parse(JSON.stringify(s)), 1).cards.length, 123);
+});
+
+test('データのつじつま: 素材・色違い・名前・参照がすべてある', () => {
+  const all = new Set(Object.values(PACK).flatMap(v => v.split(' '))), old = ['Barbarian', 'Knight', 'Mage', 'Rogue', 'Rogue_Hooded', 'Skeleton_Minion', 'Skeleton_Rogue', 'Skeleton_Mage', 'Skeleton_Warrior'], F = new Set(FOES.map(f => f.id)), H = new Set(HEROES.map(h => h.id)), need = new Set();
+  for (const g of GEAR) for (const [m] of g.looks) need.add(m); for (const l of [...LOOT, ...RELIC]) need.add(l.m); for (const e of EVENTS) need.add(e.pic); for (const p of PLACES) for (const m of [...p.floor, ...p.wall.filter(Boolean), ...p.deco.map(d => d[0]), ...(p.back || []).map(d => d[0])]) need.add(m); for (const f of FOES) if (f.hond) need.add(f.hond);
+  assert.deepEqual([...need].filter(m => !all.has(m)), []); for (const p in PACK) assert.ok(existsSync(`assets/pack/${p}.glb`), p);
+  for (const h of [...HEROES, ...FOES]) { assert.ok(old.includes(h.model) || CHARA.includes(h.model), h.id); assert.ok(!h.skin || existsSync(`assets/tint/${h.skin}.webp`), h.skin); } for (const h of HEROES) assert.ok(KIND[h.kind] && GEAR[h.gear] && h.name && h.color, h.id); for (const f of FOES) assert.ok(TRIBE[f.tribe], f.id);
+  for (const p of PLACES) for (const f of [...p.foes, p.boss[0]]) assert.ok(F.has(f), p.name + f); for (const u of ULT) for (const h of u.need) assert.ok(H.has(h), u.name); const same = a => a.length - new Set(a).size; for (const L of [HEROES, FOES, BLESS, PERM, EVENTS, ULT]) assert.equal(same(L.map(x => x.id)), 0); for (const L of [HEROES, FOES, LOOT, RELIC, PLACES, FAMILY.slice(1), ULT]) assert.equal(same(L.map(x => x.name)), 0);
+  for (let t = 0; t < GEAR.length; t++) for (let n = t < 6 ? 0 : 1; n < FAMILY.length; n++) for (let r = 0; r < (n ? RARE.length : 10); r++) assert.ok(!/undefined/.test(C.itemName({ t, n, r, a: r % AFFIX.length })));
+  console.log(`図鑑の全部 ${C.BOOK_ALL}（装備${GEAR.reduce((a, _, t) => a + C.gearAll(t), 0)} 仲間${HEROES.length} 敵${FOES.length} 宝${LOOT.length} 遺物${RELIC.length} 場所${PLACES.length} 奥義${ULT.length} 出来事${EVENTS.length} 加護${BLESS.length} 強化${PERM.length}）`);
+});
+test('v10 の記録から引き継ぐ: 図鑑・装備・宝・強化が1つも減らない', () => {
+  const o = JSON.parse(JSON.stringify(C.fresh(0))); o.top = o.best = 120; o.book = { w: Array(60).fill(0).map((_, i) => i % 2), u: Array(13).fill(2), e: { well: 1 }, f: Array(10).fill(7) }; o.hoard = Array(24).fill(5); o.relic = Array(24).fill(3); o.perm = [10, 9, 8, 7, 6, 5, 4, 3]; o.junk = 3; o.bag = [{ i: 1, t: 1, r: 9, l: 110, a: 3, q: 4, m: 'life' }, { i: 2, t: 5, r: 2, l: 9, a: 0, q: 0 }]; o.on = { bard: { w: { i: 3, t: 0, r: 7, l: 90, a: 1, q: 9, m: 'flame' } } };
+  const c = C.clean(o, 1), again = C.clean(JSON.parse(JSON.stringify(c)), 1); assert.equal(C.hoardCount(c), 120); assert.deepEqual(c.perm.slice(0, 8), o.perm); assert.equal(c.relic.reduce((a, b) => a + b), 72); assert.equal(c.bag.length, 2); assert.ok(C.markOf(c.bag[0]) && c.bag[0].m === again.bag[0].m); assert.equal(c.on.bard.w.r, 7); assert.ok(!c.bag[0].n && /伝承|世界|剣/.test(C.itemName(c.bag[0]))); assert.equal(c.junk, 3); assert.ok(C.bookCount(c) >= 30 + 24 + 13 + 10 + 24 + 1); assert.deepEqual(again, c);
+  const up = C.raise({ ...c.bag[0] }, seeded(2)); assert.ok(up.n && up.r === 10 && C.itemName(up));
+});
+test('深い所まで持ち物・加護・強化をそろえても、数が壊れない', () => {
+  const s = C.fresh(0), r = seeded(21); s.top = s.best = s.floor = 900; for (const h in s.lv) s.lv[h] = 1500; s.cards = BLESS.flatMap(b => Array(6).fill(b.id)); s.relic = s.relic.map(() => 10); s.perm = PERM.map(p => Math.min(p.max || 60, 60));
+  for (let k = 0; k < 6; k++) { s.party = HEROES.slice(k * 10, k * 10 + 4).map(h => h.id); s.bag = []; for (let i = 0; i < 60; i++) C.addItem(s, C.rollItem(s, 900, r)); C.wearBest(s); const run = createRun(s, { rand: r }); for (let i = 0; i < 1500; i++) { run.step(0.05); if (i % 20 === 0) for (const p of s.party) run.cast(p); } assert.ok(run.battle.units.every(u => Number.isFinite(u.hp + u.x + u.z) && u.spd <= 8 && !(u.leech > 0.2))); assert.ok(Number.isFinite(s.gold) && s.drops.length < 200); } assert.ok(C.clean(JSON.parse(JSON.stringify(s)), 1));
 });

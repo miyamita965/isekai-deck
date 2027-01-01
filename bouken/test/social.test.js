@@ -47,3 +47,9 @@ test('自分で決めた名前: 使える文字だけを通し、保存・通信
   assert.equal(S.cleanName(' ﾀﾛｳ '), 'タロウ'); assert.equal(S.cleanName('<b>あ"&\'</b>'), 'bあb'); assert.equal([...S.cleanName('あ'.repeat(30))].length, S.NAME_MAX); for (const t of ['', '   ', '☆☆', null, '09012345678', 'fuck you', 'f u c k', '死ね']) assert.equal(S.cleanName(t), '', String(t));
   const [a, b] = pair(); a.S.name = 'ゆうしゃ☆'; a.S.named = true; assert.equal(S.readCamp({ ...S.body(a.S, a.s), t: now }, now).name, 'ゆうしゃ☆'); S.hello(a.S, b.id, 1); const e = post(a, b); assert.equal(S.nameOf(e[0].name), 'ゆうしゃ☆'); const c = S.cleanSocial(JSON.parse(JSON.stringify(a.S))); assert.deepEqual([c.name, c.named], ['ゆうしゃ☆', true]); assert.equal(S.cleanSocial({ ...a.S, name: '<img>' }).named, false); assert.ok(S.okName([0, 0, 0])); assert.equal(S.readCamp({ ...S.body(a.S, a.s), n: '<img src=x>', t: now }, now), null);
 });
+test('集めきった人の拠点も、1通に収まって読める', async () => {
+  const D = await import('../src/data.js'), [a] = pair(), q = a.s; q.top = q.floor = 9999;
+  D.LOOT.forEach((_, i) => { q.hoard[i] = 9.9e14; q.book.l[i] = 1; }); D.HEROES.forEach(h => { q.lv[h.id] = 9999; }); D.RELIC.forEach((_, i) => { q.relic[i] = 999; });
+  a.S.name = S.cleanName('ゆうしゃのだいぼうけんだん'); a.S.named = true; q.perm = D.PERM.map(p => p.max || 700); for (const h of q.party) { q.on[h] = { w: { i: 1, t: C.heroOf(h).gear, n: 50, r: 19, l: 9999, a: 15, q: 9, m: 23 }, c: { i: 2, t: 5, n: 50, r: 19, l: 9999, a: 15, q: 9, m: 15 } }; } const b = S.body(a.S, q); const n = JSON.stringify(b).length;
+  assert.ok(n < 2000, '拠点の大きさ ' + n); const camp = S.readCamp({ ...b, t: now }, now); assert.ok(camp && camp.count > 0);
+});

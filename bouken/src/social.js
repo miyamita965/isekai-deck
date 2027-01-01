@@ -1,7 +1,7 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { HEROES, LOOT, PERM } from './data.js?v=10';
-import * as C from './core.js?v=10';
-import { isId } from './net.js?v=10';
+import { HEROES, LOOT, PERM } from './data.js?v=11';
+import * as C from './core.js?v=11';
+import { isId } from './net.js?v=11';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -18,8 +18,8 @@ export const randomName = (r = Math.random) => WORDS.map(w => Math.floor(r() * w
 export const LIMIT = { gift: 5, duel: 5, raid: 5, income: 40 }, RAID_MAX = 1500, GOALS = [300, 1000, 2500, 5000, 10000, 20000], WAIT = 2 * 864e5;
 const DAY = 864e5; export const day = now => Math.floor((now + 9 * 36e5) / DAY); // 日本時間の0時で切り替え
 const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, n = (v, hi = 1e9) => Number.isInteger(v) && v >= 0 ? Math.min(v, hi) : 0;
-export const pack = i => i ? [i.t, i.r, i.l, i.a, i.q, ...(i.m ? [i.m] : [])] : 0;
-export const unpack = (a, maxL) => Array.isArray(a) ? C.cleanItem({ t: a[0], r: a[1], l: a[2], a: a[3], q: a[4], m: a[5] }, maxL) : null;
+export const pack = i => i ? [i.t, i.r, i.l, i.a, i.q, i.m || 0, i.n || 0] : 0;
+export const unpack = (a, maxL) => Array.isArray(a) ? C.cleanItem({ t: a[0], r: a[1], l: a[2], a: a[3], q: a[4], m: a[5], n: a[6] }, maxL) : null;
 const same = (a, b) => JSON.stringify(pack(unpack(a))) === JSON.stringify(pack(unpack(b)));
 const zero = () => ({ c: 0, hi: [0, 0], h: 0, d: [0, 0], g: [], gs: 0, of: 0, an: 0, cd: 0, dd: 0, gd: 0, os: 0 });
 export const freshSocial = () => ({ v: 1, on: false, key: null, name: randomName(), named: false, shops: {}, out: {}, seen: {}, log: [], hide: [], day: 0, used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0, fame: 0, helper: null, table: null, escrow: {}, offers: [] });
@@ -40,24 +40,24 @@ export function renew(S) { // 最初からやり直すとき。名前と鍵(つ�
 }
 export function roll(S, now) { if (S.day !== day(now)) Object.assign(S, { day: day(now), used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0 }); if (S.helper && S.helper.until < now) S.helper = null; }
 
-// --- 自分の一団の姿と、よその一団の姿
-export const body = (S, s) => ({ v: 1, n: S.name, f: s.top, z: s.stars, k: s.perm, a: S.fame, h: s.hoard.map(v => Math.min(v, 1e12)), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0 });
+// --- 自分の一団の姿と、よその一団の姿。中継サーバーに置ける大きさ(net.js で2500バイト)に収めるため、宝は値打ちのある40種だけ、強化は空きを省いて送る
+export const body = (S, s) => ({ v: 2, n: S.name, f: s.top, z: s.stars, k: s.perm.map(v => v || '').join(), a: S.fame, c: Math.min(C.hoardCount(s), 1e15), h: s.hoard.map((v, i) => [i, Math.min(v, 200)]).filter(x => x[1]).sort((a, b) => LOOT[b[0]].v - LOOT[a[0]].v).slice(0, 40).flat(), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0 });
 export function readCamp(b, now) { // 変な値は安全な値に直す
-  if (!b || b.v !== 1 || !okName(b.n)) return null; const f = Math.max(1, n(b.f, C.DEEP)), seen = new Set();
+  if (!b || b.v !== 1 && b.v !== 2 || !okName(b.n)) return null; const K = typeof b.k === 'string' ? b.k.slice(0, 1500).split(',').map(Number) : b.k, hd = LOOT.map((_, i) => b.v === 1 ? n(b.h?.[i], 1e12) : 0); if (b.v === 2 && Array.isArray(b.h)) for (let i = 0; i < Math.min(80, b.h.length); i += 2) if (LOOT[b.h[i]]) hd[b.h[i]] = n(b.h[i + 1], 200); const f = Math.max(1, n(b.f, C.DEEP)), seen = new Set();
   const p = (Array.isArray(b.p) ? b.p : []).slice(0, C.PARTY).filter(x => Array.isArray(x) && HEROES[x[0]] && !seen.has(x[0]) && seen.add(x[0])).map(x => { const h = HEROES[x[0]].id, g = [x[2], x[3]].map(i => unpack(i, f + 3)); return { h, l: Math.max(1, n(x[1], 5000)), w: g[0] && g[0].t !== 5 && C.canWear(h, g[0]) ? g[0] : null, c: g[1]?.t === 5 ? g[1] : null }; });
-  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(b.k?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: LOOT.map((_, i) => n(b.h?.[i], 1e12)), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), t: Math.min(b.t, now) } : null;
+  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(K?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: hd, count: b.v === 2 ? n(b.c, 1e15) : C.hoardCount({ hoard: hd }), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), t: Math.min(b.t, now) } : null;
 }
 export const fighters = c => c.party.map(m => ({ ...C.stats(m.h, m.l, { w: m.w, c: m.c }, undefined, C.starPow(c), c.perm) }));
 export const campMight = c => C.might(fighters(c));
 export function npc(s, k, now) { // 人が少ないときの相手。コンピューターだと必ず表示する
   let x = day(now) * 31 + k * 977 + 7; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; r(); r(); const lv = Math.max(1, Math.round(Math.max(...s.party.map(h => s.lv[h])) * [0.8, 0.95, 1.08][k])), f = Math.max(1, Math.round(s.best * [0.8, 0.95, 1.1][k]));
-  const pool = HEROES.map(h => h.id), t = { ...s, uid: 1, top: 99 }; const party = Array.from({ length: s.top >= 3 ? 3 : 2 }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]).map(h => ({ h, l: lv, w: { ...C.rollItem(t, f, r, 0, C.heroOf(h).gear) }, c: { ...C.rollItem(t, f, r, 0, 5) } }));
+  const pool = HEROES.filter(h => h.join <= Math.max(25, s.top + 15)).map(h => h.id), t = { ...s, uid: 1, top: 99 }; const party = Array.from({ length: s.top >= 3 ? 3 : 2 }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]).map(h => ({ h, l: lv, w: { ...C.rollItem(t, f, r, 0, C.heroOf(h).gear) }, c: { ...C.rollItem(t, f, r, 0, 5) } }));
   return { npc: true, name: [[7, 13, 5][k], [3, 1, 7][k], [1, 0, 3][k]], floor: f, stars: s.stars, perm: s.perm, fame: 0, hoard: LOOT.map((l, i) => l.f <= f ? Math.floor(r() * (k + 1) * 60 / Math.sqrt(l.v)) : 0), party, raid: 0, table: null, t: now };
 }
 
 // --- 手紙。相手ごとに「累計」を1通だけ持つので、同じものが何度届いても増えない
 const out = (S, to) => S.out[to] ||= zero();
-export const letter = (S, to) => { const o = out(S, to); return { v: 1, n: S.name, c: o.c, hi: o.hi, h: o.h, d: o.d, g: o.g, of: o.of, an: o.an }; };
+export const letter = (S, to) => { const o = out(S, to); return { v: 2, n: S.name, c: o.c, hi: o.hi, h: o.h, d: o.d, g: o.g, of: o.of, an: o.an }; };
 export const can = {
   cheer: (S, to, now) => S.out[to]?.cd !== day(now), gift: (S, to, now) => (roll(S, now), S.used.gift < LIMIT.gift && S.out[to]?.gd !== day(now)),
   duel: (S, to, now) => (roll(S, now), S.used.duel < LIMIT.duel && S.out[to]?.dd !== day(now)), offer: (S, to) => !S.escrow[to] && Object.keys(S.escrow).length < 3,
@@ -75,7 +75,7 @@ export function takeBack(S, s, to, now) { const e = S.escrow[to]; if (!e || now 
 export function answer(S, s, from, yes, now) { const k = S.offers.findIndex(o => o.from === from), f = S.offers[k]; if (!f) return null; if (yes && !(S.table && same(pack(S.table), f.want))) return null; S.offers.splice(k, 1); out(S, from).an = [f.q, yes ? 1 : 0]; if (!yes) return { ok: false }; S.table = null; const i = give(s, f.give, 1); note(S, { id: from, name: f.name, t: now, k: 'swap', i: pack(i) }); return { ok: true, i, others: S.offers.map(o => o.from) }; }
 function note(S, e) { S.log.unshift({ x: 0, i: 0, ...e }); S.log.length = Math.min(40, S.log.length); }
 export function receive(S, s, from, m, now) { // 増えた分だけ受け取る。起きたことの一覧を返す
-  if (S.hide.includes(from) || !m || m.v !== 1 || !okName(m.n)) return []; roll(S, now); const o = S.seen[from] ||= { c: 0, hi: 0, h: 0, d: [0, 0], g: 0, of: 0 }, ev = [], g1 = C.goldRate(s);
+  if (S.hide.includes(from) || !m || m.v !== 1 && m.v !== 2 || !okName(m.n)) return []; roll(S, now); const o = S.seen[from] ||= { c: 0, hi: 0, h: 0, d: [0, 0], g: 0, of: 0 }, ev = [], g1 = C.goldRate(s);
   const say = (k, x = 0, i = 0) => { const e = { id: from, name: m.n, t: now, k, x, i }; note(S, e); ev.push(e); }, up = (v, old) => Math.max(0, n(v) - old), pay = (min, c) => { const k = Math.min(c, 3, LIMIT.income - S.used.income); if (k <= 0) return 0; S.used.income += k; const g = Math.ceil(g1 * min * k); s.gold += g; return g; };
   let k; if (k = up(m.c, o.c)) { o.c = n(m.c); say('cheer', pay(1, k)); } if (k = up(m.h, o.h)) { o.h = n(m.h); say('hire', pay(5, k)); }
   const d = Array.isArray(m.d) ? m.d : [0, 0]; if (k = up(d[0], o.d[0])) { const lost = up(d[1], o.d[1]); o.d = [n(d[0]), n(d[1])]; lost < k ? say('guard', pay(3, 1)) : say('beaten'); }

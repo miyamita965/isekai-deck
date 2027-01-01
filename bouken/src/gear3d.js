@@ -1,6 +1,9 @@
-// 装備の姿。もとの3Dモデルを段ごとの色に染め、宝石・とげ・輪・翼・結晶を足して、60種すべてを違う形にする。
+// 装備の姿。種類 × 一族 × 希少さで決まる。もとの3Dモデルを一族の色に染め、一族のしるし(葉・炎・月・歯車…)を段が上がるほど多く付ける。
+// 一族のない「伝承の品」(前の版からある60種)は、下の make が前と同じ姿で作る。
 import * as THREE from '../vendor/three.module.js';
-import { GEAR, RARE } from './data.js?v=10';
+import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
+import { GEAR, RARE, FAMILY } from './data.js?v=11';
+import { lookOf } from './core.js?v=11';
 // [暗い色, 明るい色, 染める強さ, 光る強さ]
 const DYE = [[0x2e1f16, 0xa88468, .62, 0], [0, 0, 0, 0], [0x0e2a4a, 0xa8e2ff, .7, .05], [0x2a1046, 0xe3adff, .75, .08], [0x5a2400, 0xffe58a, .8, .1], [0x2a0008, 0xff6038, .9, .14], [0x04261f, 0x6ff0c4, .87, .1], [0x07062e, 0x8fa4ff, .92, .14], [0xa07a2c, 0xffffff, .85, .1], [0x2a1050, 0xffffff, .95, .12]];
 const SIZE = [.95, 1, 1, 1.02, 1.05, 1.12, 1.15, 1.2, 1.24, 1.3], SMALL = { 'dagger:2': .62, 'dagger:4': .68, 'dagger:5': .7, 'dagger:8': .72, 'staff:7': 1.35, 'staff:1': .85 };
@@ -34,6 +37,34 @@ export function createGear(prop, glowTex) {
     if (spin.children.length) G.add(spin); if (r >= 4) { const w = .55 + r * .1, g = mesh(front, planeG, mat(r, 'glow'), 0, sh ? 0 : (hy + L) / 2, sh ? -.12 : 0, sh ? 1.7 : w, sh ? 1.8 : L * 1.5, 1); if (!sh) { const q = g.clone(); q.rotation.y = Math.PI / 2; front.add(q); } }
     const O = new THREE.Group(); G.scale.setScalar(SIZE[r] * k); O.add(G); return O;
   }
-  const get = key => { const [, t, r] = key.match(/^G(\d)_(\d)$/); return (cache[key] ||= make(+t, +r)).clone(); };
-  return { get, is: key => /^G\d_\d$/.test(key), time, spins: o => { const L = []; o.traverse(q => { if (q.name === 'spin') L.push(q); }); return L; } };
+  // --- 一族の品。部品は [形, 材質, 太さ, 長さ, 厚み, 開き]。材質 a:地金 c:一族の差し色 g:光る石
+  const C5 = (() => { const g = new THREE.ConeGeometry(1, 1, 6, 5).translate(0, .5, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) + p.getY(i) ** 2 * 2.6); g.computeVertexNormals(); return g; })(), starS = new THREE.Shape(); for (let i = 0; i < 10; i++) starS[i ? 'lineTo' : 'moveTo'](Math.sin(i * .6283) * (i % 2 ? .45 : 1), Math.cos(i * .6283) * (i % 2 ? .45 : 1));
+  const zig = mergeGeometries([[-.5, .2, .5], [.5, .5, -.5], [-.4, .8, .5]].map(([x, y, z]) => new THREE.BoxGeometry(1, .42, 1).rotateZ(z).translate(x, y, 0))), SHAPE = { ball: new THREE.IcosahedronGeometry(1, 1), cone: coneG, rod: new THREE.CylinderGeometry(.8, 1, 1, 6).translate(0, .5, 0), box: new THREE.BoxGeometry(1, 1, 1), gem: gemG, zig, horn: C5, star: new THREE.ExtrudeGeometry(starS, { depth: .6, bevelEnabled: false }).translate(0, 0, -.3), ring: ringG, moon: new THREE.TorusGeometry(1, .22, 5, 14, 4) };
+  const UNIT = { stud: ['ball', 'g', .065, .065, .05, 1.57], spike: ['cone', 'a', .055, .34, .055, 1.15], leaf: ['cone', 'c', .1, .34, .03, .8], bone: ['rod', 'a', .035, .32, .035, 1.25], flower: ['ball', 'c', .1, .1, .05, 1.57], flame: ['cone', 'g', .07, .4, .05, .42], plate: ['box', 'a', .15, .2, .07, .35], moon: ['horn', 'g', .05, .34, .05, .8], fin: ['cone', 'c', .03, .36, .14, 1], crystal: ['gem', 'g', .06, .22, .06, .85], cog: ['box', 'a', .07, .13, .07, 1.57], bolt: ['zig', 'g', .05, .38, .05, .9], wing: ['cone', 'c', .075, .6, .025, .6], sun: ['cone', 'g', .045, .3, .045, 1.45], horn: ['horn', 'a', .07, .42, .07, .75], scale: ['gem', 'a', .09, .13, .05, 2.2], star: ['star', 'g', .11, .11, .05, 1.57], prism: ['gem', 'g', .05, .3, .05, .5] };
+  const fam = new Map(), famMat = (n, r, k) => { const key = `${n}|${k}|${k === 'a' ? Math.floor(r / 4) : r > 9 ? 1 : 0}`, F = FAMILY[n]; if (!fam.has(key)) { const c = new THREE.Color(k === 'a' ? F.b : F.c); if (k === 'a') c.lerp(new THREE.Color(F.a), .35 - r * .015); fam.set(key, new THREE.MeshStandardMaterial({ color: c, roughness: .4, metalness: 0, flatShading: true, emissive: c, emissiveIntensity: k === 'g' ? (r > 9 ? .85 : .6) : k === 'c' ? .22 : .06 })); } return fam.get(key); };
+  function dyeF(m0, n, r) { // 一族の2色へ染める。段が上がるほど濃く、明るく光る
+    const step = Math.floor(r / 2), key = m0.uuid + '|' + n + '|' + step; if (dyed.has(key)) return dyed.get(key); const F = FAMILY[n], m = m0.clone(); m.emissive = new THREE.Color(F.b); m.emissiveIntensity = .01 * step; m.onBeforeCompile = s => { Object.assign(s.uniforms, { uA: { value: new THREE.Color(F.a) }, uB: { value: new THREE.Color(F.b) }, uK: { value: .55 + step * .035 }, uT: time, uR: { value: F.orn === 'prism' || r === RARE.length - 1 ? .8 : 0 } });
+      s.fragmentShader = 'uniform vec3 uA,uB;uniform float uK,uT,uR;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        float lum = dot(diffuseColor.rgb, vec3(.3,.59,.11)); vec3 ramp = mix(uA, uB, smoothstep(.02,.72,lum));
+        ramp = mix(ramp, (.12+lum*1.5) * (.55+.5*cos(6.283*(vec3(0.,.33,.67)+uT*.3+vViewPosition.y*.45+vViewPosition.x*.2))), uR); diffuseColor.rgb = mix(diffuseColor.rgb, ramp, uK);`); };
+    m.customProgramCacheKey = () => 'dye'; dyed.set(key, m); return m;
+  }
+  const B = new THREE.Box3(), E = new THREE.Euler(), Qa = new THREE.Quaternion(), Va = new THREE.Vector3(), Sa = new THREE.Vector3();
+  function makeF(t, n, r) {
+    const F = FAMILY[n], D = GEAR[t], G = new THREE.Group(), body = prop(lookOf(t, n, r)[0]); B.setFromObject(body); const sh = t === 5, lo = B.min.clone(), hi = B.max.clone(), dim = B.getSize(new THREE.Vector3()), k = Math.min(1.25, D.len / Math.max(dim.x, dim.y, dim.z));
+    body.traverse(m => { if (m.isMesh) { m.material = dyeF(m.material, n, r); m.castShadow = true; } }); G.add(body);
+    // 飾りの向き。銃と弩は前(z)、弓は腕木の向き、ほかは上(y)へのびる
+    const ax = t === 2 || t === 13 ? 'z' : t === 11 ? (dim.x > dim.z ? 'x' : 'z') : 'y', L = Math.max(.25, hi[ax]), front = new THREE.Group(); if (ax === 'z') front.rotation.x = Math.PI / 2; if (ax === 'x') front.rotation.z = -Math.PI / 2; if (sh) front.position.set((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, 0); G.add(front);
+    const hy = sh ? 0 : t === 3 ? L - .12 : [0, 7, 10].includes(t) ? L * .7 : [1, 4, 8, 15].includes(t) ? .12 : L * .55, hz = sh ? hi.z + .02 : .1, [g, mk, sx, sy, sz, open] = UNIT[F.orn], N = r < 2 ? 0 : r < 5 ? 1 : r < 9 ? 2 : r < 14 ? 3 : 4, big = (1 + r * .025) / Math.sqrt(k), parts = { a: [], c: [], g: [] }, R = Math.max(dim.x, dim.y) / 2;
+    const at = (kind, shape, x, y, z, w, h, d, rz = 0, rx = 0) => { const q = SHAPE[shape].index ? SHAPE[shape].toNonIndexed() : SHAPE[shape].clone(); q.deleteAttribute('uv'); q.applyMatrix4(new THREE.Matrix4().compose(Va.set(x, y, z), Qa.setFromEuler(E.set(rx, 0, rz)), Sa.set(w, h, d))); parts[kind].push(q); };
+    if (sh) { const m = N && 2 + N * 2; for (let i = 0; i < m; i++) { const a = (i + .5) / m * 6.283; at(mk, g, Math.cos(a) * dim.x * .47, Math.sin(a) * dim.y * .47, hi.z * .4, sx * big * 1.2, sy * big * .85, sz * big, a - Math.PI / 2); } if (r > 2) at('g', F.orn === 'star' ? 'star' : 'gem', 0, 0, hz, .09 * big, .12 * big, .06); if (r > 7) at('a', F.orn === 'moon' ? 'moon' : 'ring', 0, 0, hz, R * .5, R * .5, .5); }
+    else { const gap = Math.min(.17, Math.max(.07, (L - hy) * .24)) * (t === 3 ? -1 : 1); for (let i = 0; i < N; i++) for (const s of [-1, 1]) at(mk, g, s * .06, hy + i * gap, 0, s * (g === 'horn' ? sx : Math.abs(sx)) * big * (1 - i * .12), sy * big * (1 - i * .16), sz * big, -s * open * (1 - i * .1)); if (r > 1) for (const s of [-1, 1]) at('g', 'gem', 0, hy, hz * s, .07 * big, .1 * big, .05); if (F.orn === 'moon' && N) at('c', 'moon', 0, hy + .1, 0, .2 * big, .2 * big, .6, 1); if ((F.orn === 'cog' || F.orn === 'sun') && N) at('a', 'ring', 0, hy, 0, .16 * big, .16 * big, .7); if (r > 11) for (const s of [-1, 1]) for (let i = 0; i < 3; i++) at('c', 'cone', s * .07, hy - i * .06, -.03, .06, (.5 - i * .1) * big, .02, -s * (.5 + i * .35)); if (r > 16) for (let i = -1; i < 2; i++) at('g', 'cone', i * .1, L - .08, 0, .05, .34 - Math.abs(i) * .1, .05, -i * .5); }
+    for (const q in parts) if (parts[q].length) { const m = new THREE.Mesh(mergeGeometries(parts[q]), famMat(n, r, q)); m.castShadow = true; m.userData.own = 1; front.add(m); }
+    if (r >= 7) { const spin = new THREE.Group(), gm = mat(Math.min(r, RARE.length - 1), 'gem'), o = sh ? R * 1.15 : .32, c = r >= 15 ? 6 : r >= 10 ? 5 : 3; spin.name = 'spin'; if (sh || ax === 'z') spin.rotation.x = Math.PI / 2; if (ax === 'x') spin.rotation.z = Math.PI / 2; if (sh) spin.position.copy(front.position).setZ(hz); else spin.position[ax] = hy; for (let i = 0; i < c; i++) { const a = i / c * 6.283; mesh(spin, gemG, gm, Math.cos(a) * o, 0, Math.sin(a) * o, .045, .09, .045); } if (r >= 12) mesh(spin, ringG, gm, 0, 0, 0, o, o, .25, 0, Math.PI / 2); if (r >= 18) mesh(spin, ringG, gm, 0, .16, 0, o * .7, o * .7, .25, 0, Math.PI / 2); G.add(spin); }
+    if (r >= 4) { const w = .5 + Math.min(.9, r * .07), m = mesh(front, planeG, mat(r, 'glow'), 0, sh ? 0 : (hy + L) / 2, sh ? -.1 : 0, sh ? R * 3.2 : w, sh ? R * 3.2 : L * 1.5, 1); if (!sh) { const q = m.clone(); q.rotation.y = Math.PI / 2; front.add(q); } }
+    const O = new THREE.Group(); G.scale.setScalar(k * (.95 + Math.min(.25, r * .018))); if (t === 11) { if (ax === 'x') G.rotation.z = Math.PI / 2; else G.quaternion.set(-.5, -.5, -.5, .5); } O.add(G); return O; // 弓は、腕木を縦に
+  }
+  const RE = /^G(\d+)_(\d+)_(\d+)$/, kept = new Map(); // よく使う姿は取っておき、古いものから捨てる
+  const get = key => { let o = kept.get(key); if (o) kept.delete(key); else { const [, t, n, r] = key.match(RE).map(Number); o = n || t > 5 ? makeF(t, n || 1, r) : make(t, r); } kept.set(key, o); if (kept.size > 260) { const [k, old] = kept.entries().next().value; kept.delete(k); old.traverse(m => { if (m.userData.own) m.geometry.dispose(); }); } return o.clone(); };
+  return { get, is: key => RE.test(key), time, spins: o => { const L = []; o.traverse(q => { if (q.name === 'spin') L.push(q); }); return L; } };
 }
