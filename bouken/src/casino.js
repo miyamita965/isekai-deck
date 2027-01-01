@@ -1,10 +1,10 @@
 // カジノ。玉の出し入れと4つの遊びの決まりごと。画面にも通信にも触らない。お金は関わらず、玉はこのゲームの中だけの物。
-// 玉の数 = 倒した数 ÷ 100 + カジノでの増減(net)。賭けた玉は賭けた時点で引き、当たりはその場で足すので、途中で閉じても増えも減りもしない
+// 玉の数 = 倒した数 ÷ 100 + カジノでの増減(net) - 使った玉(spent)。賭けた玉は賭けた時点で引き、当たりはその場で足すので、途中で閉じても増えも減りもしない
 // 遊びごとに 1〜10 の「格」がある。いまの格の卓で勝ち越すと昇格、負け越すと降格。上の格ほど規則が厳しく、賭けられる玉が多い
 export const PER = 100, MAX = 1e12, TOP = 10, UP = 8, DOWN = 5, KINDS = ['slot', 'bj', 'race', 'fx'];
 export const HIGH = [0, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000], LOW = [0, 1, 1, 2, 5, 10, 20, 50, 100, 200, 500]; // 格ごとの、賭けられる最大と最小
-export const freshCasino = () => ({ net: 0, n: 0, big: 0, lv: [1, 1, 1, 1], best: [1, 1, 1, 1], g: [0, 0, 0, 0], star: [0, 0, 0, 0], pot: Array.from({ length: TOP }, (_, i) => HIGH[i + 1] * 20), sl: null, bj: null, shoe: null, cards: Array(TOP).fill(null), rec: {}, fx: { p: 100, h: [100], pos: null, tr: 0 } }); // sl: 止め直しを待つスロット n: 遊んだ回数 big: 1回でいちばん増えた数 g: 昇格までの勝ち越し star: 極めた回数 rec: 走者と道ごとの[出走, 1着, 得手不得手がわかったか]
-export const earned = s => Math.floor(s.kills / PER), balls = s => earned(s) + s.casino.net, toNext = s => PER - s.kills % PER;
+export const freshCasino = () => ({ net: 0, spent: 0, n: 0, big: 0, lv: [1, 1, 1, 1], best: [1, 1, 1, 1], g: [0, 0, 0, 0], star: [0, 0, 0, 0], pot: Array.from({ length: TOP }, (_, i) => HIGH[i + 1] * 20), sl: null, bj: null, shoe: null, cards: Array(TOP).fill(null), rec: {}, fx: { p: 100, h: [100], pos: null, tr: 0 } }); // spent: 景品所で使った玉 sl: 止め直しを待つスロット n: 遊んだ回数 big: 1回でいちばん増えた数 g: 昇格までの勝ち越し star: 極めた回数 rec: 走者と道ごとの[出走, 1着, 得手不得手がわかったか]
+export const earned = s => Math.floor(s.kills / PER), balls = s => earned(s) + s.casino.net - s.casino.spent, toNext = s => PER - s.kills % PER;
 export const grade = s => s.casino.best.reduce((a, b) => a + b, -4) + s.casino.star.reduce((a, b) => a + b, 0), TITLE = [[0, '見物人'], [1, '見習い'], [4, '常連'], [8, '勝負師'], [12, '目利き'], [16, '凄腕'], [20, '達人'], [25, '名人'], [30, '賭場の主'], [36, '伝説'], [46, '玉の神']], titleOf = g => TITLE.reduce((t, x) => g >= x[0] ? x[1] : t, '');
 const okBet = (s, b, i, lv) => Number.isInteger(b) && Number.isInteger(lv) && lv >= 1 && lv <= s.casino.lv[i] && b >= LOW[lv] && b <= HIGH[lv] && b <= balls(s);
 const pay = (s, b) => { s.casino.net -= b; s.casino.n++; };
@@ -71,7 +71,7 @@ export function fxTick(s, rand) { // 1回ぶん動かす。9割減ったら強�
 // --- 保存データの検査
 export function cleanCasino(o, kills) {
   const f = freshCasino(); if (!o || typeof o !== 'object') return f; const num = (v, lo, hi, d) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d, e = Math.floor(kills / PER), four = (a, g) => [0, 1, 2, 3].map(i => g(a?.[i], i));
-  f.net = int(o.net, -e, MAX, 0); f.n = int(o.n, 0, 1e9); f.big = int(o.big, 0, MAX); f.lv = four(o.lv, v => int(v, 1, TOP)); f.best = four(o.best, (v, i) => Math.max(f.lv[i], int(v, 1, TOP))); f.g = four(o.g, (v, i) => int(v, -DOWN * HIGH[f.lv[i]], UP * HIGH[f.lv[i]] - 1, 0)); f.star = four(o.star, v => int(v, 0, 1e6)); f.pot = f.pot.map((v, i) => num(o.pot?.[i], v, MAX, v));
+  f.net = int(o.net, -e, MAX, 0); f.spent = int(o.spent, 0, Math.max(0, e + f.net)); f.n = int(o.n, 0, 1e9); f.big = int(o.big, 0, MAX); f.lv = four(o.lv, v => int(v, 1, TOP)); f.best = four(o.best, (v, i) => Math.max(f.lv[i], int(v, 1, TOP))); f.g = four(o.g, (v, i) => int(v, -DOWN * HIGH[f.lv[i]], UP * HIGH[f.lv[i]] - 1, 0)); f.star = four(o.star, v => int(v, 0, 1e6)); f.pot = f.pot.map((v, i) => num(o.pot?.[i], v, MAX, v));
   const q0 = o.sl; if (q0 && Array.isArray(q0.r) && q0.r.length === 3 && q0.r.every(v => Number.isInteger(v) && v >= 0 && v < 6)) f.sl = { lv: int(q0.lv, 1, TOP), bet: int(q0.bet, 1, MAX, 1), r: q0.r };
   const cards = L => Array.isArray(L) && L.every(c => Number.isInteger(c) && c >= 0 && c < 52), b = o.bj, sh = o.shoe || b?.deck && { lv: 0, d: b.deck }; if (sh && cards(sh.d) && sh.d.length <= 312) f.shoe = { lv: int(sh.lv, 0, TOP), d: sh.d };
   if (b && cards(b.me) && cards(b.foe) && b.me.length > 1 && b.foe.length > 1 && (b.end || f.shoe?.d.length > 11)) f.bj = { lv: int(b.lv, 0, TOP), bet: int(b.bet, 1, MAX, 1), me: b.me, foe: b.foe, end: ['bust', 'natural', 'lose', 'win', 'push', 'tie'].includes(b.end) ? b.end : '', back: int(b.back, 0, MAX), cut: b.cut ? 1 : 0, move: int(b.move, -1, 3, 0) };

@@ -1,9 +1,10 @@
 // 迷宮の進み方。階 → 群れ → 戦利品 → 加護を選ぶ、をくり返す。
-import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=13';
-import * as C from './core.js?v=13';
-import { createBattle } from './battle.js?v=13';
-import { PER } from './casino.js?v=13';
-import { EVENTS } from './events.js?v=13';
+import { FOES, TRAIT, TRIBE, placeAt } from './data.js?v=14';
+import * as C from './core.js?v=14';
+import { createBattle } from './battle.js?v=14';
+import { PER } from './casino.js?v=14';
+import { powers, buffed, burn } from './prize.js?v=14';
+import { EVENTS } from './events.js?v=14';
 export const WAVES = 4, CHOOSE = 15, THINK = 25, RAID_SEC = 40;
 export function createRun(s, { on = () => {}, rand = Math.random, helper = () => null } = {}) {
   const run = { s, phase: 'fight', wave: 0, wait: 0.6, offer: null, mode: 'dive', left: 0, gauge: 0, event: null }; let b, B, raidT = 0, age = 0, falls = 0, full = 0, quiet = 0;
@@ -27,16 +28,17 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     for (const F of list) if (F.trait) on('elite', { t: F }); if (B.ward) for (const u of b.units) if (!u.side && u.hp > 0) u.ward = Math.max(u.ward || 0, u.max * B.ward); for (const u of b.units) if (!u.side && u.hp > 0 && u.mk?.aegis) u.ward = Math.max(u.ward || 0, u.max * u.mk.aegis);
     list.forEach((F, i) => { const u = b.meet(F, i, list.length); if (F.shell) u.ward = u.max * F.shell; }); if (rand() < 0.4) b.finds.push({ x: 9 + rand() * 4, chest: rand() < 0.45 }); on('wave', { boss: isBoss() && bossName });
   }
-  function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
+  function loot(t, floor, i) { const k = C.rollLoot(floor, rand), m = C.perm(s, 'loot') * powers(s).loot * buffed(s, 'loot'), n = Math.floor(m) + (rand() < m % 1 ? 1 : 0); if (n) put({ k: 't', i: k, n }, t, i); } // 鈴の強化で、1つが何倍にもなる
   const put = (d, t, i = 0) => { const at = C.addDrop(s, d); on('drop', { d, at, t, i }); }; // 荷車へ転がる
   function drop({ t, skill, by }) {
-    s.kills++; if (s.kills % PER === 0) on('ball', {}); const fi = FOES.findIndex(F => F.id === t.id); if (fi >= 0) { s.book.f[fi]++; const ti = TRAIT.findIndex(T => T.id === t.trait); if (ti >= 0) { const was = s.book.x[fi]; s.book.x[fi] |= 1 << ti; if (was !== s.book.x[fi]) on('newfoe', { t }); } } if (t.size > 1.3) s.book.b[placeAt(s.floor).no]++; if (s.top >= 8) run.gauge = Math.min(100, run.gauge + (t.size > 1.3 ? 15 : 2) * (1 + (B.ult || 0) + teamMk('gauge'))); const g = Math.ceil(C.foeGold(s.floor) * t.gold * (t.rich || 1) * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s)); put({ k: 'g', v: g, c: 1 }, t);
+    s.kills++; if (s.kills % PER === 0) on('ball', {}); const fi = FOES.findIndex(F => F.id === t.id); if (fi >= 0) { s.book.f[fi]++; const ti = TRAIT.findIndex(T => T.id === t.trait); if (ti >= 0) { const was = s.book.x[fi]; s.book.x[fi] |= 1 << ti; if (was !== s.book.x[fi]) on('newfoe', { t }); } } if (t.size > 1.3) s.book.b[placeAt(s.floor).no]++; if (s.top >= 8) run.gauge = Math.min(100, run.gauge + (t.size > 1.3 ? 15 : 2) * (1 + (B.ult || 0) + teamMk('gauge'))); const g = Math.ceil(C.foeGold(s.floor) * t.gold * (t.rich || 1) * (1 + B.gold + (b.units.reduce((n, u) => n + (u.side ? 0 : u.gold || 0), 0))) * C.goldMul(s) * buffed(s, 'gold')); put({ k: 'g', v: g, c: 1 }, t);
     const big = t.size > 1.3, bell = teamMk('bell'), n = (big ? 12 : t.prize ? 6 : t.id === 'golden' ? 4 : 1 + (rand() < 0.35)) + Math.floor(B.loot + bell + rand()) + (by?.kind === 'stab' && !by.side && skill ? 2 : 0); for (let i = 0; i < n; i++) loot(t, s.floor, i);
     if (big || t.prize || rand() < 0.13 + Math.min(1, B.loot) * 0.1) for (let i = 0; i < (t.prize || 1); i++) gain(C.rollItem(s, s.floor, rand, (big ? 0.1 : t.prize ? 0.06 : 0) + (B.luck || 0) + teamMk('luck')), t);
     if (big && s.top >= 10 && (rand() < 0.12 || !s.relic.some(Boolean) && !s.drops.some(d => d.k === 'r'))) relic(t);
   }
   function relic(t) { const i = C.rollRelic(s, rand); if (i === null) return false; put({ k: 'r', i }, t); return true; }
   // 道中の出来事。選ばなければ、いちばん最後(何も起きない)になる
+  run.give = kind => { if (run.mode !== 'dive') return false; if (kind === 'relic') return relic(spot()); const it = C.rollItem(s, s.floor, rand, 0.2 + (B.luck || 0)), r = C.maxRare(s.top) - 1; if (kind === 'best' && it.r < r) { it.r = r; if (!it.n && r >= C.OLD_R) it.n = 1 + (it.a + it.q) % 10; delete it.m; C.withMark(it, rand); } put({ k: 'i', i: it }, spot()); return true; }; // 景品所の包み
   const spot = () => ({ x: 1.5, z: -2.5 });
   function meet() { const L = EVENTS.filter(e => e.from <= s.top), fresh = L.filter(e => !s.book.e[e.id]); run.event = pick(fresh.length && rand() < 0.35 ? fresh : L); run.phase = 'event'; run.wait = THINK; quiet = 0; on('event', { e: run.event }); }
   run.answer = i => {
@@ -70,6 +72,7 @@ export function createRun(s, { on = () => {}, rand = Math.random, helper = () =>
     const hp = t.reduce((n, u) => n + u.hp, 0); b.foe({ ...FO.warrior, name: '大骸骨王', hp: 1e300, atk: hp / 34, spd: 0.6, range: 2.2, size: 2.1, crit: 0, move: 1.2 }, 0, 1); run.phase = 'fight'; run.left = RAID_SEC; raidT = 5; };
   run.home = () => { run.mode = 'dive'; begin(); };
   run.step = dt => {
+    const out = burn(s, dt); if (out) { if (out === 'atk') run.refresh(); on('burnt', { id: out }); }
     if (run.mode === 'dive' && s.top >= 8 && run.phase === 'fight') { if (b.foes) run.gauge = Math.min(100, run.gauge + dt * 1.5 * (1 + (B.ult || 0))); if (run.gauge >= 100 && b.foes && !b.v) { full += dt; if (full > 14) run.ult(); } }
     if (run.phase === 'event') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0) run.answer(run.event.opts.length - 1); return; }
     if (run.phase === 'choose') { run.wait -= dt; b.step(dt); walk(dt); if (run.wait <= 0 || s.auto.on) run.choose(run.offer.indexOf(C.autoPick(s, run.offer, rand))); return; }

@@ -1,8 +1,9 @@
 // 人とのかかわり。いいね・あいさつ・贈り物・助っ人・腕試し・交換・みんなの大型敵。通信そのものは net.js。
-import { grade } from './casino.js?v=13';
-import { HEROES, LOOT, PERM } from './data.js?v=13';
-import * as C from './core.js?v=13';
-import { isId } from './net.js?v=13';
+import { kinds, decoOf, readDeco, PRIZE } from './prize.js?v=14';
+import { grade } from './casino.js?v=14';
+import { HEROES, LOOT, PERM } from './data.js?v=14';
+import * as C from './core.js?v=14';
+import { isId } from './net.js?v=14';
 // 名前とあいさつは決まった言葉だけにして、本名や悪口が載らないようにする
 export const WORDS = [
   ['あかつき', 'ほしふる', 'こがね', 'きまぐれ', 'はぐれ', 'まよなか', 'はらぺこ', 'さすらい', 'いかずち', 'しろがね', 'こもれび', 'ねぼすけ', 'かくれ', 'さいはて', 'つきよ', 'むてき'],
@@ -42,18 +43,18 @@ export function renew(S) { // 最初からやり直すとき。名前と鍵(つ�
 export function roll(S, now) { if (S.day !== day(now)) Object.assign(S, { day: day(now), used: { gift: 0, duel: 0, raid: 0, income: 0 }, pts: 0, claimed: 0 }); if (S.helper && S.helper.until < now) S.helper = null; }
 
 // --- 自分の一団の姿と、よその一団の姿。中継サーバーに置ける大きさ(net.js で2500バイト)に収めるため、宝は値打ちのある40種だけ、強化は空きを省いて送る
-export const body = (S, s) => ({ v: 2, n: S.name, f: s.top, z: s.stars, k: s.perm.map(v => v || '').join(), a: S.fame, c: Math.min(C.hoardCount(s), 1e15), h: s.hoard.map((v, i) => [i, Math.min(v, 200)]).filter(x => x[1]).sort((a, b) => LOOT[b[0]].v - LOOT[a[0]].v).slice(0, 40).flat(), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0, o: s.casino.n ? [s.casino.net, grade(s)] : 0 }); // o: カジノで増やした玉(番付用)
+export const body = (S, s) => ({ v: 2, n: S.name, f: s.top, z: s.stars, k: s.perm.map(v => v || '').join(), a: S.fame, c: Math.min(C.hoardCount(s), 1e15), h: s.hoard.map((v, i) => [i, Math.min(v, 200)]).filter(x => x[1]).sort((a, b) => LOOT[b[0]].v - LOOT[a[0]].v).slice(0, 40).flat(), p: s.party.map(h => [HEROES.findIndex(x => x.id === h), s.lv[h], pack(s.on[h]?.w), pack(s.on[h]?.c)]), r: [S.day, S.pts], t0: S.table ? pack(S.table) : 0, o: s.casino.n ? [s.casino.net, grade(s)] : 0, w: kinds(s) ? [kinds(s), ...decoOf(s)] : 0 }); // o: カジノで増やした玉(番付用)
 export function readCamp(b, now) { // 変な値は安全な値に直す
   if (!b || b.v !== 1 && b.v !== 2 || !okName(b.n)) return null; const K = typeof b.k === 'string' ? b.k.slice(0, 1500).split(',').map(Number) : b.k, hd = LOOT.map((_, i) => b.v === 1 ? n(b.h?.[i], 1e12) : 0); if (b.v === 2 && Array.isArray(b.h)) for (let i = 0; i < Math.min(80, b.h.length); i += 2) if (LOOT[b.h[i]]) hd[b.h[i]] = n(b.h[i + 1], 200); const f = Math.max(1, n(b.f, C.DEEP)), seen = new Set();
   const p = (Array.isArray(b.p) ? b.p : []).slice(0, C.PARTY).filter(x => Array.isArray(x) && HEROES[x[0]] && !seen.has(x[0]) && seen.add(x[0])).map(x => { const h = HEROES[x[0]].id, g = [x[2], x[3]].map(i => unpack(i, f + 3)); return { h, l: Math.max(1, n(x[1], 5000)), w: g[0] && g[0].t !== 5 && C.canWear(h, g[0]) ? g[0] : null, c: g[1]?.t === 5 ? g[1] : null }; });
-  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(K?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: hd, count: b.v === 2 ? n(b.c, 1e15) : C.hoardCount({ hoard: hd }), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), balls: Number.isInteger(b.o?.[0]) ? Math.max(-1e12, Math.min(1e12, b.o[0])) : null, rank: Number.isInteger(b.o?.[1]) && b.o[1] >= 0 && b.o[1] < 1e7 ? b.o[1] : null, t: Math.min(b.t, now) } : null;
+  return p.length ? { name: b.n, floor: f, stars: n(b.z, 1e5), perm: PERM.map((p, i) => n(K?.[i], p.max || 700)), fame: n(b.a, 1e6), hoard: hd, count: b.v === 2 ? n(b.c, 1e15) : C.hoardCount({ hoard: hd }), party: p, raid: b.r?.[0] === day(now) ? n(b.r[1], RAID_MAX) : 0, table: unpack(b.t0), balls: Number.isInteger(b.o?.[0]) ? Math.max(-1e12, Math.min(1e12, b.o[0])) : null, rank: Number.isInteger(b.o?.[1]) && b.o[1] >= 0 && b.o[1] < 1e7 ? b.o[1] : null, prizes: n(b.w?.[0], PRIZE.length), deco: readDeco(Array.isArray(b.w) ? b.w.slice(1) : 0), t: Math.min(b.t, now) } : null;
 }
 export const fighters = c => c.party.map(m => ({ ...C.stats(m.h, m.l, { w: m.w, c: m.c }, undefined, C.starPow(c), c.perm) }));
 export const campMight = c => C.might(fighters(c));
 export function npc(s, k, now) { // 人が少ないときの相手。コンピューターだと必ず表示する
   let x = day(now) * 31 + k * 977 + 7; const r = () => (x = (x * 16807) % 2147483647) / 2147483647; r(); r(); const lv = Math.max(1, Math.round(Math.max(...s.party.map(h => s.lv[h])) * [0.8, 0.95, 1.08][k])), f = Math.max(1, Math.round(s.best * [0.8, 0.95, 1.1][k]));
   const pool = HEROES.filter(h => h.join <= Math.max(25, s.top + 15)).map(h => h.id), t = { ...s, uid: 1, top: 99 }; const party = Array.from({ length: s.top >= 3 ? 3 : 2 }, () => pool.splice(Math.floor(r() * pool.length), 1)[0]).map(h => ({ h, l: lv, w: { ...C.rollItem(t, f, r, 0, C.heroOf(h).gear) }, c: { ...C.rollItem(t, f, r, 0, 5) } }));
-  return { npc: true, name: [[7, 13, 5][k], [3, 1, 7][k], [1, 0, 3][k]], floor: f, stars: s.stars, perm: s.perm, fame: 0, balls: null, hoard: LOOT.map((l, i) => l.f <= f ? Math.floor(r() * (k + 1) * 60 / Math.sqrt(l.v)) : 0), party, raid: 0, table: null, t: now };
+  return { npc: true, name: [[7, 13, 5][k], [3, 1, 7][k], [1, 0, 3][k]], floor: f, stars: s.stars, perm: s.perm, fame: 0, balls: null, prizes: 0, deco: [], hoard: LOOT.map((l, i) => l.f <= f ? Math.floor(r() * (k + 1) * 60 / Math.sqrt(l.v)) : 0), party, raid: 0, table: null, t: now };
 }
 
 // --- 手紙。相手ごとに「累計」を1通だけ持つので、同じものが何度届いても増えない

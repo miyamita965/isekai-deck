@@ -1,10 +1,11 @@
 // 迷宮と宝物庫の3D表示。戦いの状態(battle)を読み取って描くだけ。
 import * as THREE from '../vendor/three.module.js';
 import { clone } from '../vendor/SkeletonUtils.js';
-import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=13';
-import { gearKey } from './core.js?v=13';
-import { createGear } from './gear3d.js?v=13';
-import { createVfx, glowTex } from './vfx.js?v=13';
+import { LOOT, RARE, PLACES, HEROES, FOES, RELIC, GEAR } from './data.js?v=14';
+import { PRIZE, GRADE } from './prize.js?v=14';
+import { gearKey } from './core.js?v=14';
+import { createGear } from './gear3d.js?v=14';
+import { createVfx, glowTex } from './vfx.js?v=14';
 const LOOP = new Set(['Idle', 'Walking_A', 'Running_A', 'Sit_Floor_Idle']), CAP = i => LOOT[i].r < .35 ? 80 : LOOT[i].m.startsWith('coin') ? 120 : LOOT[i].r < .6 ? 44 : 24;
 const hi = r => Math.min(10, r < 5 ? r : 4 + (r - 4) * .4); // 希少さ20段ぶんの光を、画面が白く飛ばない強さに収める
 
@@ -14,7 +15,7 @@ export function createView(canvas, A, fxBox) {
   const hemi = new THREE.HemisphereLight(0xe8dcff, 0x5a4256, 1.5); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffe3bd, 2.1); sun.position.set(-6, 15, 11); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 9, bottom: -9, near: 1, far: 40 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(sun);
   const soft = glowTex(); let gear = null; const prop = (n, then) => { if (gear?.is(n)) return gear.get(n); if (A.props[n]) { const o = A.props[n].clone(); then?.(o); return o; } const g = new THREE.Group(); A.want(n).then(() => { const o = A.props[n].clone(); g.add(o); then?.(o); }, () => {}); return g; } // まだ届いていない物は、あとから中身が入る
-  const fit = (n, z) => { const w = new THREE.Group(), q = new THREE.Group(); w.add(q); q.add(prop(n, o => { const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), k = z / Math.max(...b.getSize(new THREE.Vector3()).toArray()); q.scale.setScalar(k); q.position.set(-c.x * k, -b.min.y * k, -c.z * k); })); return w; }, /* いちばん長い所を z メートルにして、底を床へそろえる */ tone = u => TONE[u.hero] ?? (u.color ? new THREE.Color(u.color).getHex() : u.aura ? new THREE.Color(u.aura).getHex() : 0xc58aff), put = (n, x, y, z, ry = 0, s = 1) => { const o = prop(n); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); scene.add(o); return o; };
+  const fit = (n, z) => { const w = new THREE.Group(), q = new THREE.Group(); w.add(q); q.add(prop(n, o => { const up = o.parent; o.removeFromParent(); o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o); up?.add(o); /* 置いた後に届いても、置き場所に左右されずに測る */ const c = b.getCenter(new THREE.Vector3()), k = z / Math.max(...b.getSize(new THREE.Vector3()).toArray()); q.scale.setScalar(k); q.position.set(-c.x * k, -b.min.y * k, -c.z * k); })); return w; }, /* いちばん長い所を z メートルにして、底を床へそろえる */ tone = u => TONE[u.hero] ?? (u.color ? new THREE.Color(u.color).getHex() : u.aura ? new THREE.Color(u.aura).getHex() : 0xc58aff), put = (n, x, y, z, ry = 0, s = 1) => { const o = prop(n); o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(s); scene.add(o); return o; };
   gear = createGear(prop, soft); const vfx = createVfx(scene, cam, prop, soft);
   // --- 部屋
   // 通路。32 の長さで一回りし、左へ流れて見えなくなった場所から、次の場所の床・壁・置き物に入れかわる
@@ -37,6 +38,10 @@ export function createView(canvas, A, fxBox) {
   for (const x of [-4, 0, 4]) { const o = prop('floor_wood_large_dark'); o.position.set(x, 0.24, 2.85); o.scale.z = 1.3; cart.add(o); }
   for (const z of [0.2, 5.5]) box(12.3, 0.34, 0.18, 0, 0.3, z, 0x8a5638); for (const x of [-6.1, 6.1]) box(0.2, 0.34, 5.4, x, 0.3, 2.85, 0x8a5638);
   for (const x of [-3.7, 3.7]) { const w = new THREE.Group(), rim = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.1, 8, 20), wood(0x6d7078)); w.add(rim); for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(new THREE.BoxGeometry(1, 0.11, 0.09), wood(0xa86a42)); s.rotation.z = i * Math.PI / 4; w.add(s); } const hub = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), wood(0x6d7078)); w.add(hub); w.traverse(m => { m.castShadow = true; }); w.position.set(x, 0.6, 5.75); cart.add(w); wheels.push(w); }
+
+  // --- 飾り台。カジノの景品を、荷車の奥のふちに並べる
+  const DECO = new Map(); let decoK = '', decoN = 0; function setDecor(L) { const k = L.join(); if (k === decoK) return; const first = !decoN++; decoK = k; const gap = Math.min(1.35, 8.6 / Math.max(1, L.length)); for (const [i, g] of DECO) if (!L.includes(i)) { scene.remove(g); DECO.delete(i); }
+    L.forEach((i, q) => { let g = DECO.get(i); const x = (q - (L.length - 1) / 2) * gap; if (!g) { const p = PRIZE[i]; g = new THREE.Group(); g.add(fit(p.m, 1.25)); if (p.r > 2) { const c = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.9), new THREE.MeshBasicMaterial({ map: soft, color: GRADE[p.r][1], transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })); c.position.set(0, 0.5, -0.4); g.add(c); } scene.add(g); DECO.set(i, g); if (!first) spark(x, 1, 0.3, GRADE[p.r][1], 8 + p.r * 3); } g.position.set(x, 0.55, -0.05); g.scale.setScalar(Math.min(1, gap * 0.95)); g.userData.q = q; }); }
 
   // --- 宝の山。床を細かいマスに分け、いま低い所へ積む
   const HX = 5.6, Z0 = 0.75, Z1 = 5.2, CELL = 0.2, GW = Math.ceil(HX * 2 / CELL), GH = Math.ceil((Z1 - Z0) / CELL), high = new Float32Array(GW * GH), heap = new THREE.Group(), pool = [], CAPS = []; /* 細かい形ほど、並べる数を少なくする */ heap.position.y = 0.26; scene.add(heap);
@@ -117,7 +122,7 @@ export function createView(canvas, A, fxBox) {
   let W = 1, H = 1, off = 0, dist = 24, zoom = 1; function resize(bottom) { const r = canvas.getBoundingClientRect(); W = r.width; H = r.height; R.setPixelRatio(Math.min(devicePixelRatio, 2)); R.setSize(W, H, false); const free = H - bottom; off = bottom; cam.aspect = W / H; const a = W / free; dist = Math.max(20.5, (a < 1 ? 10.6 : 13.2) / (2 * Math.tan(14 * Math.PI / 180) * Math.min(a, 1.5)) * 1.0); cam.fov = 2 * Math.atan(Math.tan(14 * Math.PI / 180) * H / free) * 180 / Math.PI; cam.setViewOffset(W, H, 0, bottom / 2, W, H); cam.updateProjectionMatrix(); }
   function screen(x, y, z) { V.set(x, y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H]; }
   function render(battle, dt, opt = {}) {
-    let gone = 0; punch = Math.max(0, punch - dt * 0.55); last += dt; const sc = battle.scroll || 0; if (battle === seenB && sc > seenS) { const d = sc - seenS; flow(d); gone = d; for (const f of fx) if (!f.keep) f.dx = (f.dx || 0) - d; for (const p of SP) p.x -= d; } seenB = battle; seenS = sc; drawFinds(battle.finds || []); drawTray(opt.drops || [], dt, !opt.hide); const mix = Math.min(1, dt * 1.2); fires.forEach(l => l.color.lerp(lit, mix)); scene.background.lerp(sky, mix); scene.fog.color.lerp(sky, mix); hemi.color.lerp(air, mix); starM.opacity += ((PLACES[place]?.stars ? 0.9 : 0) - starM.opacity) * mix; gear.time.value = last; const seen = new Set();
+    let gone = 0; punch = Math.max(0, punch - dt * 0.55); last += dt; const sc = battle.scroll || 0; if (battle === seenB && sc > seenS) { const d = sc - seenS; flow(d); gone = d; for (const f of fx) if (!f.keep) f.dx = (f.dx || 0) - d; for (const p of SP) p.x -= d; } seenB = battle; seenS = sc; drawFinds(battle.finds || []); for (const g of DECO.values()) g.children[0].rotation.y = 0.2 + Math.sin(last * 0.7 + g.userData.q) * 0.35; drawTray(opt.drops || [], dt, !opt.hide); const mix = Math.min(1, dt * 1.2); fires.forEach(l => l.color.lerp(lit, mix)); scene.background.lerp(sky, mix); scene.fog.color.lerp(sky, mix); hemi.color.lerp(air, mix); starM.opacity += ((PLACES[place]?.stars ? 0.9 : 0) - starM.opacity) * mix; gear.time.value = last; const seen = new Set();
     for (const u of battle.units) { seen.add(u); let P = people.get(u); if (!P && !A.ask(u)) continue; if (P && u.side === 0 && P.look !== u.weapon + '|' + u.shield + '|' + u.shine) { scene.remove(P.g); P = null; } if (!P) people.set(u, P = makePerson(u)); pose1(P, u, dt, battle.v || 0); }
     for (const [u, P] of people) if (!seen.has(u)) { if (u.side && u.hp <= 0 && (P.gone || 0) < 2.2 && !opt.cut) { pose1(P, u, dt); continue; } P.mixer.stopAllAction(); scene.remove(P.g); for (const m of P.mats) m.dispose(); people.delete(u); }
     for (const f of [...flying]) { f.t += dt * 1.25; if (f.t < 0) continue; const k = Math.min(1, f.t); pose(f.k, f.n, f.p, f.x + (f.p.x - f.x) * k, f.p.y * k + Math.sin(k * Math.PI) * 3 + f.y0 * (1 - k), f.z + (f.p.z - f.z) * k, (1 - k) * 9); if (k >= 1) { flying.splice(flying.indexOf(f), 1); if (LOOT[f.k].v > 15) { spark(f.p.x, f.p.y + 0.6, f.p.z, 0xffd25a, 10); } } }
@@ -162,5 +167,5 @@ export function createView(canvas, A, fxBox) {
   }
   let seenB = null, seenS = 0;
   const lineup = list => list.map((u, i) => { const P = makePerson({ ...u, side: 0, size: 1 }); P.g.position.set((i % 6 - 2.5) * 1.75, 0, -3.6 + Math.floor(i / 6) * 3.1); P.hp.visible = false; P.mixer.clipAction(A.clips.Idle).play(); P.mixer.setTime(0.3); return P; }); // 見た目の確認用
-  const view = { vfx, info: () => R.info.render, lineup, render, resize, setHoard, setPlace, show, photo, A, prop, fit, scene, touch, take, screen, fmt: n => Math.round(n) }; return view;
+  const view = { vfx, info: () => R.info.render, lineup, render, resize, setHoard, setPlace, setDecor, show, photo, A, prop, fit, scene, touch, take, screen, fmt: n => Math.round(n) }; return view;
 }

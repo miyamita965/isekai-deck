@@ -1,11 +1,12 @@
 // 成長、持ち物、保存の決まりごと。画面にも通信にも触らない。
-import { EVENTS } from './events.js?v=13';
-import { freshCasino, cleanCasino } from './casino.js?v=13';
-import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=13';
+import { EVENTS } from './events.js?v=14';
+import { freshCasino, cleanCasino } from './casino.js?v=14';
+import { freshPrize, cleanPrize, powers, buffed } from './prize.js?v=14';
+import { HEROES, GEAR, FAMILY, SET, AFFIX, LOOT, RARE, BLESS, PERM, MARK, WARD, RELIC, RELIC_MAX, ULT, FOES, TRAIT, EVOLVE, PLACE_N, placeAt } from './data.js?v=14';
 export const PARTY = 3, AWAY_MAX = 8 * 3600, AWAY_PACE = 0.25, RITE = 500, DEEP = 1500, STAR = 0.2, BIG = 1e250; // DEEP: 数があふれない、いちばん深い階
 const BYID = Object.fromEntries(HEROES.map(h => [h.id, h])); export const heroOf = id => BYID[id];
 export const OLD_T = 6, OLD_R = 10; // 前の版からある「伝承の品」(一族なし)は、6種類 × 10段
-export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: Array(OLD_T * OLD_R).fill(0), g: GEAR.map(() => FAMILY.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0), x: FOES.map(() => 0), b: Array(PLACE_N).fill(0), l: LOOT.map(() => 0) }, drops: [], junk: 0, last: now, auto: { on: false, like: [] }, casino: freshCasino() });
+export const fresh = now => ({ v: 2, gold: 0, floor: 1, best: 1, top: 1, stars: 0, lv: Object.fromEntries(HEROES.map(h => [h.id, 1])), on: {}, party: ['bard', 'leaf'], bag: [], hoard: LOOT.map(() => 0), uid: 1, kills: 0, walk: 0, perm: PERM.map(() => 0), cards: [], relic: RELIC.map(() => 0), book: { w: Array(OLD_T * OLD_R).fill(0), g: GEAR.map(() => FAMILY.map(() => 0)), u: ULT.map(() => 0), e: {}, f: FOES.map(() => 0), x: FOES.map(() => 0), b: Array(PLACE_N).fill(0), l: LOOT.map(() => 0) }, drops: [], junk: 0, last: now, auto: { on: false, like: [] }, casino: freshCasino(), prize: freshPrize() });
 
 // --- 装備。{i:番号, t:種類, n:一族(なければ伝承の品), r:希少さ, l:階, a:特徴, q:出来ばえ, k:鍵}
 export const power = i => i ? 1.09 ** i.l * RARE[i.r][3] * (1 + i.q / 100) : 1;
@@ -84,7 +85,7 @@ export const bookPow = n => 0.01 * Math.min(n, 150) + 0.001 * Math.max(0, n - 15
 export const bookCount = s => GEAR.reduce((n, _, t) => n + gearSeen(s, t), 0) + some(s.relic) + some(s.book.u) + some(s.book.f) + some(s.book.b) + some(s.book.l) + s.book.x.reduce((n, v) => n + bits(v), 0) + Object.keys(s.book.e).length;
 const LID = { regen: 0.6, frost: 0.5, twin: 1, luck: 0.25, chain: 3, golden: 6, event: 3 }; // 重ねても無敵にはならない
 export function boon(s) { // 加護 + 遺物 + 恒常強化の「探究」 + 図鑑
-  const o = sumBless(s.cards), add = (fx, n) => { for (const k in fx) o[k] = (o[k] || 0) + fx[k] * n; }; RELIC.forEach((r, i) => { if (s.relic[i]) add(r.fx, s.relic[i]); }); PERM.forEach((p, k) => { if (p.fx && s.perm[k]) add(p.fx, s.perm[k]); }); const n = bookPow(bookCount(s)); o.atk += n; o.gold += n; for (const k in LID) o[k] = Math.min(LID[k], o[k]); return o;
+  const o = sumBless(s.cards), add = (fx, n) => { for (const k in fx) o[k] = (o[k] || 0) + fx[k] * n; }; RELIC.forEach((r, i) => { if (s.relic[i]) add(r.fx, s.relic[i]); }); PERM.forEach((p, k) => { if (p.fx && s.perm[k]) add(p.fx, s.perm[k]); }); const n = bookPow(bookCount(s)); o.atk += n; o.gold += n; for (const k in LID) o[k] = Math.min(LID[k], o[k]); const z = powers(s); for (const k of ['skill', 'critp', 'boss', 'ultp']) o[k] += z[k]; o.pz = { atk: z.atk * buffed(s, 'atk'), hp: z.hp }; return o; // pz: 景品と玉の強化の倍率
 }
 export const ultOf = party => ULT.reduce((a, u) => a.id === 'all' && u.need.length && u.need.every(h => party.includes(h)) ? u : a, ULT[0]);
 export const stage = lv => EVOLVE.reduce((n, e, k) => lv >= e[0] ? k : n, 0);
@@ -94,7 +95,7 @@ const PAT = Object.fromEntries(PERM.map((p, k) => [p.id, k])); export const perm
 export const perm = (s, id) => permAt(s.perm, id);
 export const permCost = (s, k) => (PERM[k].max && s.perm[k] >= PERM[k].max) || PERM[k].from > s.top ? Infinity : Math.round(PERM[k].b * PERM[k].g ** s.perm[k]);
 export function permUp(s, k) { const c = permCost(s, k); if (s.gold < c) return false; s.gold -= c; s.perm[k]++; return true; }
-export const goldMul = s => hoardGold(s) * starPow(s) * perm(s, 'gold');
+export const goldMul = s => hoardGold(s) * starPow(s) * perm(s, 'gold') * powers(s).gold;
 
 // --- 仲間の強さ
 export const lvCost = (l, s) => Math.round(9 * 1.16 ** (l - 1) * (s ? perm(s, 'lv') : 1));
@@ -112,7 +113,7 @@ export function stats(hid, lv, gear = {}, B = sumBless([]), star = 1, pm = null)
   for (const i of [gear.w, gear.c]) if (i) { const a = affix(i); put(a.stat.replace('mk:', ''), a.n / 100); const m = markOf(i); if (m) mk[m.id] = (mk[m.id] || 0) + markVal(i); } const set = setOf(gear, pm); if (set) put(set.stat, set.v);
   const g = 1.06 ** (lv - 1) * 2 ** Math.floor(lv / DOUBLE) * star, cap = v => Math.min(BIG, v), G = GEAR[h.gear], w = gear.w || { t: h.gear, r: 0, ...(h.gear < OLD_T ? {} : { n: 1 }) }; if (mk.exec > 20) mk.exec = 20;
   return { id: hid, hero: hid, kind: h.kind, gear: h.gear, name: h.name, model: h.model, tex: h.tex, skin: h.skin, color: h.color, range: h.range, shot: h.range > 3 ? G.shot || 'throw' : '', twin: h.gear === 4 || h.gear === 9, move: 3.4 * Math.sqrt(permAt(pm, 'walk')), cdMax: h.cd / (1 + B.cd + (mk.quick || 0)) / permAt(pm, 'cd'), sk: stage(lv), kp: permAt(pm, 'k_' + h.kind), mk, set: set?.n || 0, weapon: gearKey(w), shine: gear.w?.r || 0, look: h.look, shield: h.shield ? (gear.c ? gearKey(gear.c) : 'G5_0_1') : null,
-    hp: cap(h.hp * g * power(gear.c) * (1 + x.hp + B.hp + (mk.giant || 0)) * permAt(pm, 'hp') * permAt(pm, 'm_shield')), atk: cap(h.atk * g * power(gear.w) * (1 + x.atk + B.atk) * permAt(pm, 'atk') * permAt(pm, 'm_' + G.id)), spd: Math.min(8, h.spd * (1 + x.spd + B.spd) * permAt(pm, 'spd')), crit: 0.05 + x.crit + B.crit, leech: Math.min(0.2, x.leech + B.leech), gold: x.gold };
+    hp: cap(h.hp * g * power(gear.c) * (1 + x.hp + B.hp + (mk.giant || 0)) * permAt(pm, 'hp') * permAt(pm, 'm_shield') * (B.pz?.hp || 1)), atk: cap(h.atk * g * power(gear.w) * (1 + x.atk + B.atk) * permAt(pm, 'atk') * permAt(pm, 'm_' + G.id) * (B.pz?.atk || 1)), spd: Math.min(8, h.spd * (1 + x.spd + B.spd) * permAt(pm, 'spd')), crit: 0.05 + x.crit + B.crit, leech: Math.min(0.2, x.leech + B.leech), gold: x.gold };
 }
 export function team(s, B, helper) {
   const t = s.party.map(h => stats(h, s.lv[h], s.on[h], B, starPow(s), s.perm));
@@ -137,8 +138,8 @@ export const stride = (f, atk) => { const x = atk / foeHp(f) / 2; return x < 1 ?
 export const checkpoint = f => Math.floor((f - 1) / 5) * 5 + 1;
 export const goldRate = s => 24 * foeGold(s.floor) * goldMul(s); // 1分あたりの見込み
 export function away(s, now, rand) {
-  const sec = Math.min(AWAY_MAX, Math.max(0, (now - s.last) / 1000)), m = sec / 60 * AWAY_PACE * perm(s, 'away'), loot = LOOT.map(() => 0), items = [];
-  for (let i = 0; i < Math.floor(m * 16); i++) loot[rollLoot(s.floor, rand)] += perm(s, 'loot'); loot.forEach((v, i) => { loot[i] = Math.round(v); });
+  const sec = Math.min(AWAY_MAX, Math.max(0, (now - s.last) / 1000)), m = sec / 60 * AWAY_PACE * perm(s, 'away') * powers(s).away, more = perm(s, 'loot') * powers(s).loot, loot = LOOT.map(() => 0), items = [];
+  for (let i = 0; i < Math.floor(m * 16); i++) loot[rollLoot(s.floor, rand)] += more; loot.forEach((v, i) => { loot[i] = Math.round(v); });
   for (let i = 0; i < Math.min(12, Math.floor(m / 3)); i++) items.push(rollItem(s, s.floor, rand)); return { sec, gold: Math.floor(goldRate(s) * m), loot, items };
 }
 
@@ -147,7 +148,7 @@ export function clean(o, now) {
   if (!o || typeof o !== 'object' || o.v !== 2) return null; const n = (v, lo, hi, d = lo) => Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d, z = (...a) => Math.floor(n(...a)), s = fresh(now);
   s.gold = n(o.gold, 0, BIG); s.perm = PERM.map((p, i) => z(o.perm?.[i], 0, p.max || 700)); s.top = z(o.top, 1, DEEP); s.best = z(o.best, 1, s.top); s.floor = z(o.floor, 1, s.best); s.stars = z(o.stars, 0, 1e5); s.kills = z(o.kills, 0, 1e12); s.walk = n(o.walk, 0, 1e12); s.uid = z(o.uid, 1, 1e12); s.last = n(o.last, 0, now, now); s.junk = z(o.junk, 0, RARE.length - 1);
   s.relic = RELIC.map((_, i) => z(o.relic?.[i], 0, RELIC_MAX)); const bk = o.book || {}; s.book.g = s.book.g.map((a, t) => a.map((_, n) => n ? z(bk.g?.[t]?.[n], 0, 2 ** RARE.length - 1) : 0)); s.book.x = s.book.x.map((_, i) => z(bk.x?.[i], 0, 2 ** TRAITS - 1)); s.book.l = LOOT.map((_, i) => o.hoard?.[i] > 0 || bk.l?.[i] ? 1 : 0); for (const k of ['w', 'u', 'f', 'b']) s.book[k] = s.book[k].map((_, i) => z(bk[k]?.[i], 0, 1e12)); for (const k in (bk.e && typeof bk.e === 'object' ? bk.e : {})) if (/^[a-z]{2,12}$/.test(k) && Object.keys(s.book.e).length < 300) s.book.e[k] = 1;
-  s.auto = { on: !!o.auto?.on, like: [...new Set(Array.isArray(o.auto?.like) ? o.auto.like : [])].filter(c => Object.hasOwn(BL, c)) }; s.casino = cleanCasino(o.casino, s.kills);
+  s.auto = { on: !!o.auto?.on, like: [...new Set(Array.isArray(o.auto?.like) ? o.auto.like : [])].filter(c => Object.hasOwn(BL, c)) }; s.casino = cleanCasino(o.casino, s.kills); s.prize = cleanPrize(o.prize);
   for (const h in s.lv) s.lv[h] = z(o.lv?.[h], 1, 5000); s.hoard = LOOT.map((_, i) => z(o.hoard?.[i], 0, 1e15)); s.cards = (Array.isArray(o.cards) ? o.cards : []).filter(c => Object.hasOwn(BL, c)).slice(0, 3000);
   const seen = new Set(), item = i => { i = cleanItem(i); if (!i) return null; if (!i.i || seen.has(i.i)) i.i = s.uid++; seen.add(i.i); s.uid = Math.max(s.uid, i.i + 1); return i; };
   for (const h of HEROES) for (const k of ['w', 'c']) { const i = item(o.on?.[h.id]?.[k]); if (i && canWear(h.id, i) && slot(i) === k) (s.on[h.id] ||= {})[k] = i; }
